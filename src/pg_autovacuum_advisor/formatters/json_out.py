@@ -9,15 +9,18 @@ from ..rules.models import Finding
 
 def format_json_report(ctx: Context, findings: list[Finding]) -> str:
     """Format findings as a JSON report."""
+    from .. import __version__
+    from ..rules import ALL_RULES
+
     report = {
         "metadata": {
-            "tool_version": "0.1.0",
+            "tool_version": __version__,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "pg_version_num": ctx.version_num,
             "pg_version_string": ctx.version_string,
             "platform": ctx.platform,
             "tables_scanned": ctx.table_count,
-            "rules_evaluated": 36,
+            "rules_evaluated": len(ALL_RULES),
         },
         "derived_metrics": {
             "effective_cost_limit": ctx.effective_cost_limit,

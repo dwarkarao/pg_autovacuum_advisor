@@ -65,12 +65,12 @@ def _compute_throughput(ctx: Context) -> None:
 
 
 def _compute_effective_work_mem(ctx: Context) -> None:
+    # Both autovacuum_work_mem and maintenance_work_mem report in kB via pg_settings
     av_work_mem = ctx.guc_int("autovacuum_work_mem", -1)
     if av_work_mem != -1:
-        ctx.effective_work_mem_mb = av_work_mem // 1024 if av_work_mem > 1024 else av_work_mem
+        ctx.effective_work_mem_mb = av_work_mem // 1024
     else:
         maint_mem = ctx.guc_int("maintenance_work_mem", 65536)
-        # maintenance_work_mem is in kB
         ctx.effective_work_mem_mb = maint_mem // 1024
 
 
