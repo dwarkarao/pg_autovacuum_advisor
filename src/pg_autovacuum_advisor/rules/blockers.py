@@ -5,7 +5,7 @@ from .models import Rule
 BLOCKER_RULES: list[Rule] = [
     Rule(
         id="B01",
-        title="xmin Horizon — Long-Running Transaction",
+        title="xmin Horizon - Long-Running Transaction",
         pillar="BLOCKERS",
         severity="CRITICAL",
         applies_to="GLOBAL",
@@ -23,9 +23,9 @@ BLOCKER_RULES: list[Rule] = [
         message=lambda ctx: _long_txn_msg(ctx),
         fix=lambda ctx: None,
         source=(
-            "https://www.postgresql.org/docs/current/routine-vacuuming.html; "
-            "community heuristic — Nikolay Samokhvalov (postgres.fm): "
-            "'if you keep those problems unresolved for hours... tuning autovacuum won't help'"
+            "https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-BASICS "
+            "(dead tuples cannot be removed while visible to any open transaction); "
+            "https://www.postgresql.org/docs/current/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW"
         ),
         caveats=(
             "Investigate the query. Consider statement_timeout. "
@@ -34,7 +34,7 @@ BLOCKER_RULES: list[Rule] = [
     ),
     Rule(
         id="B02",
-        title="xmin Horizon — Idle in Transaction",
+        title="xmin Horizon - Idle in Transaction",
         pillar="BLOCKERS",
         severity="CRITICAL",
         applies_to="GLOBAL",
@@ -57,7 +57,7 @@ BLOCKER_RULES: list[Rule] = [
     ),
     Rule(
         id="B03",
-        title="xmin Horizon — Orphaned Prepared Transaction",
+        title="xmin Horizon - Orphaned Prepared Transaction",
         pillar="BLOCKERS",
         severity="CRITICAL",
         applies_to="GLOBAL",
@@ -77,7 +77,7 @@ BLOCKER_RULES: list[Rule] = [
     ),
     Rule(
         id="B04",
-        title="xmin Horizon — Stale Replication Slot",
+        title="xmin Horizon - Stale Replication Slot",
         pillar="BLOCKERS",
         severity="CRITICAL",
         applies_to="GLOBAL",

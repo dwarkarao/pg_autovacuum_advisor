@@ -5,7 +5,7 @@ from .models import Rule
 MEMORY_RULES: list[Rule] = [
     Rule(
         id="G14",
-        title="Work Mem Inherited — PG17+ Risk",
+        title="Work Mem Inherited - PG17+ Risk",
         pillar="MEMORY",
         severity="WARNING",
         applies_to="GLOBAL",
@@ -27,15 +27,15 @@ MEMORY_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "https://www.postgresql.org/docs/17/release-17.html — removed silent 1GB cap; "
-            "Nikolay Samokhvalov (postgres.fm): 'must limit memory for autovacuum in advance "
-            "because before PG17 workers silently limit themselves with 1GB'"
+            "https://www.postgresql.org/docs/release/17.0/ (vacuum no longer silently limited "
+            "to 1GB when maintenance_work_mem or autovacuum_work_mem are set higher); "
+            "https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-AUTOVACUUM-WORK-MEM"
         ),
         caveats="Adjust based on available RAM. Suggestion: RAM / (4 * max_workers) or 256MB-1GB.",
     ),
     Rule(
         id="G15",
-        title="Work Mem Inherited — Unclear Coupling",
+        title="Work Mem Inherited - Unclear Coupling",
         pillar="MEMORY",
         severity="INFO",
         applies_to="GLOBAL",
@@ -55,10 +55,10 @@ MEMORY_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "community heuristic — Nikolay Samokhvalov (postgres.fm): "
-            "'set it explicitly, minus 1 sucks in all senses'; "
-            "Michael Christofides (postgres.fm): 'set it explicitly, even if you plan to keep "
-            "it the same as your maintenance_work_mem'"
+            "community heuristic - https://postgres.fm/episodes/autovacuum "
+            "(recommends setting autovacuum_work_mem explicitly to decouple it from "
+            "maintenance_work_mem); "
+            "https://www.postgresql.org/docs/current/runtime-config-resource.html#GUC-AUTOVACUUM-WORK-MEM"
         ),
     ),
 ]

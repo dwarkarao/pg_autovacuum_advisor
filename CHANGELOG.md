@@ -7,7 +7,7 @@ Initial release.
 ### Features
 
 - 36 rules across 5 pillars: Workers, Frequency, Throttling, Memory, Blockers
-- Version-gated rules (PostgreSQL 11–18)
+- Version-gated rules (PostgreSQL 11-18)
 - Auto-detects RDS/Aurora, adapts fix output to Parameter Group guidance
 - Derived metrics: effective throughput, per-worker cost budget, max AV memory
 - 3 output formats: terminal report, JSON, fixes.sql

@@ -52,7 +52,7 @@ def _compute_throughput(ctx: Context) -> None:
         pages_per_second = pages_per_cycle * cycles_per_second
         ctx.read_throughput_mb_s = pages_per_second * 8192 / (1024 * 1024)
     else:
-        # Unthrottled — throughput is disk-bound, we can't estimate
+        # Unthrottled - throughput is disk-bound, we can't estimate
         ctx.read_throughput_mb_s = -1  # signals "unthrottled"
 
     if ctx.effective_cost_delay_ms > 0 and cost_page_dirty > 0:

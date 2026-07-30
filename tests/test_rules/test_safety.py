@@ -116,7 +116,7 @@ def test_t05_wraparound_emergency():
     ctx.wraparound = [
         WraparoundInfo(
             schema="public", name="big_table",
-            xid_age=190_000_000,  # 95% of 200M — emergency!
+            xid_age=190_000_000,  # 95% of 200M - emergency!
             mxid_age=100_000_000,
             reltuples=1_000_000,
             table_bytes=1_000_000_000,

@@ -11,7 +11,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pg-av-advisor",
         description=(
-            "pg_autovacuum_advisor — PostgreSQL autovacuum configuration advisor. "
+            "pg_autovacuum_advisor - PostgreSQL autovacuum configuration advisor. "
             "Connects to a live database, evaluates 36 rules across 5 pillars "
             "(Workers, Frequency, Throttling, Memory, Blockers), and produces "
             "findings with ready-to-run SQL fixes."

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "pg-autovacuum-advisor"
 version = "0.1.0"
-description = "PostgreSQL autovacuum configuration advisor — static rule engine with ready-to-run fixes"
+description = "PostgreSQL autovacuum configuration advisor - static rule engine with ready-to-run fixes"
 requires-python = ">=3.9"
 license = "MIT"
 dependencies = [

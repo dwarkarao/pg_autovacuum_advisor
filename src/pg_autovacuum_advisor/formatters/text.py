@@ -12,7 +12,7 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
 
     # Header
     lines.append("=" * 70)
-    lines.append("  pg_autovacuum_advisor — Report")
+    lines.append("  pg_autovacuum_advisor - Report")
     lines.append(f"  Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")
     lines.append(f"  PostgreSQL: {ctx.version_string} (version_num: {ctx.version_num})")
     lines.append(f"  Platform:   {ctx.platform}")
@@ -26,7 +26,7 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
 
     from ..rules import ALL_RULES
 
-    lines.append("── SUMMARY " + "─" * 58)
+    lines.append("-- SUMMARY " + "-" * 58)
     lines.append(f"  Tables scanned:    {ctx.table_count}")
     lines.append(f"  Rules evaluated:   {len(ALL_RULES)}")
     lines.append(
@@ -51,19 +51,19 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
 
     # Findings by severity
     if critical:
-        lines.append("── CRITICAL " + "─" * 57)
+        lines.append("-- CRITICAL " + "-" * 57)
         lines.append("")
         for f in critical:
             _format_finding(f, lines)
 
     if warnings:
-        lines.append("── WARNING " + "─" * 58)
+        lines.append("-- WARNING " + "-" * 58)
         lines.append("")
         for f in warnings:
             _format_finding(f, lines)
 
     if infos:
-        lines.append("── INFO " + "─" * 61)
+        lines.append("-- INFO " + "-" * 61)
         lines.append("")
         for f in infos:
             _format_finding(f, lines)
@@ -73,7 +73,7 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
     triggered_pillars = {f.rule.pillar for f in findings if f.rule.severity in ("CRITICAL", "WARNING")}
     clean_pillars = all_pillars - triggered_pillars
     if clean_pillars:
-        lines.append("── CLEAN " + "─" * 60)
+        lines.append("-- CLEAN " + "-" * 60)
         for p in sorted(clean_pillars):
             lines.append(f"  No CRITICAL/WARNING findings in: {p}")
         lines.append("")
@@ -96,5 +96,5 @@ def _format_finding(f: Finding, lines: list[str]) -> None:
         for fix_line in f.fix_sql.strip().split("\n"):
             lines.append(f"    {fix_line}")
     else:
-        lines.append("  Fix: No automated fix — see message")
+        lines.append("  Fix: No automated fix - see message")
     lines.append("")
