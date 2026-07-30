@@ -5,7 +5,7 @@ from .models import Rule
 FREQUENCY_RULES: list[Rule] = [
     Rule(
         id="G04",
-        title="Naptime High — Many Databases",
+        title="Naptime High - Many Databases",
         pillar="FREQUENCY",
         severity="WARNING",
         applies_to="GLOBAL",
@@ -22,13 +22,13 @@ FREQUENCY_RULES: list[Rule] = [
         ),
         fix=lambda ctx: "ALTER SYSTEM SET autovacuum_naptime = '10s';\nSELECT pg_reload_conf();",
         source=(
-            "community heuristic — Christophe Pettus (PGExperts/thebuild.com); "
-            "PG docs: 'In a large installation it may be advisable to reduce this parameter'"
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-NAPTIME "
+            "(the launcher visits one database per naptime interval)"
         ),
     ),
     Rule(
         id="G05",
-        title="Naptime Default — High Churn Detected",
+        title="Naptime Default - High Churn Detected",
         pillar="FREQUENCY",
         severity="INFO",
         applies_to="GLOBAL",
@@ -44,7 +44,11 @@ FREQUENCY_RULES: list[Rule] = [
             "Faster eligibility checks may help. Consider 10-15s for OLTP workloads."
         ),
         fix=lambda ctx: "ALTER SYSTEM SET autovacuum_naptime = '15s';\nSELECT pg_reload_conf();",
-        source="community heuristic — Nikolay Samokhvalov (postgres.fm): 'we usually say a few seconds'",
+        source=(
+            "community heuristic - https://postgres.fm/episodes/autovacuum "
+            "(recommends naptime of a few seconds for high-churn OLTP); "
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-NAPTIME"
+        ),
         caveats=(
             "Aggressive naptime without resolving xmin horizon blockers can cause "
             "logging storms if log_autovacuum_min_duration=0"
@@ -69,7 +73,7 @@ FREQUENCY_RULES: list[Rule] = [
     ),
     Rule(
         id="G07",
-        title="Insert Threshold — Large Insert Tables",
+        title="Insert Threshold - Large Insert Tables",
         pillar="FREQUENCY",
         severity="WARNING",
         applies_to="GLOBAL",
@@ -94,8 +98,8 @@ FREQUENCY_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; "
-            "community heuristic — Nikolay Samokhvalov: 'lower all scale factors to 1%'"
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-INSERT-SCALE-FACTOR; "
+            "community heuristic - https://postgres.fm/episodes/autovacuum (1% scale factors for OLTP)"
         ),
     ),
     Rule(
@@ -121,7 +125,7 @@ FREQUENCY_RULES: list[Rule] = [
     # --- TABLE-LEVEL FREQUENCY RULES ---
     Rule(
         id="T01",
-        title="Vacuum Scale Factor High — Large Table",
+        title="Vacuum Scale Factor High - Large Table",
         pillar="FREQUENCY",
         severity="WARNING",
         applies_to="TABLE",
@@ -142,15 +146,16 @@ FREQUENCY_RULES: list[Rule] = [
             f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_vacuum_scale_factor = 0.01);"
         ),
         source=(
-            "community heuristic — Tomas Vondra (EDB): '0.01 for large tables'; "
-            "Nikolay Samokhvalov (postgres.fm): '1% for all scale factors in OLTP'; "
-            "Joe Nelson (Citus): '0.01 for large tables'"
+            "community heuristic - https://www.enterprisedb.com/blog/autovacuum-tuning-basics "
+            "(0.01 scale factor for large tables); "
+            "https://www.citusdata.com/blog/2016/11/04/autovacuum-not-the-enemy/; "
+            "https://postgres.fm/episodes/autovacuum"
         ),
-        caveats="community heuristic — validate against your write rate.",
+        caveats="community heuristic - validate against your write rate.",
     ),
     Rule(
         id="T02",
-        title="Analyze Scale Factor High — Large Table",
+        title="Analyze Scale Factor High - Large Table",
         pillar="FREQUENCY",
         severity="WARNING",
         applies_to="TABLE",
@@ -171,13 +176,14 @@ FREQUENCY_RULES: list[Rule] = [
             f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_analyze_scale_factor = 0.01);"
         ),
         source=(
-            "community heuristic — Nikolay Samokhvalov: 'lower all scale factors to 1%'; "
-            "pganalyze blog (Lukas Fittl)"
+            "community heuristic - https://postgres.fm/episodes/autovacuum (1% scale factors); "
+            "https://pganalyze.com/blog/visualizing-and-tuning-postgres-autovacuum; "
+            "https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-STATISTICS"
         ),
     ),
     Rule(
         id="T03",
-        title="Insert Scale Factor High — Large Table",
+        title="Insert Scale Factor High - Large Table",
         pillar="FREQUENCY",
         severity="WARNING",
         applies_to="TABLE",
@@ -200,8 +206,8 @@ FREQUENCY_RULES: list[Rule] = [
             f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_vacuum_insert_scale_factor = 0.01);"
         ),
         source=(
-            "community heuristic — Nikolay Samokhvalov (postgres.fm); "
-            "https://www.postgresql.org/docs/13/runtime-config-autovacuum.html"
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-INSERT-SCALE-FACTOR; "
+            "community heuristic - https://postgres.fm/episodes/autovacuum"
         ),
     ),
     Rule(
@@ -297,14 +303,14 @@ FREQUENCY_RULES: list[Rule] = [
         ),
         message=lambda ctx, t: (
             f"Table {t.schema}.{t.name}: {t.n_ins_since_vacuum:,} inserts since last vacuum, "
-            "but never auto-vacuumed. The visibility map is stale — index-only scans will do "
+            "but never auto-vacuumed. The visibility map is stale - index-only scans will do "
             "unnecessary heap fetches. Insert threshold may be too high."
         ),
         fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
         source=(
-            "https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; "
-            "Nikolay Samokhvalov (postgres.fm): 'we need vacuum not to clean up tuples "
-            "but to rebuild visibility maps'"
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-INSERT-THRESHOLD; "
+            "https://www.postgresql.org/docs/current/storage-vm.html (visibility map and "
+            "index-only scans)"
         ),
     ),
 ]

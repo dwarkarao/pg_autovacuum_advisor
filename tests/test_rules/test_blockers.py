@@ -61,7 +61,7 @@ def test_b01_long_running_transaction():
 
 
 def test_b01_ignores_autovacuum_workers():
-    """An anti-wraparound autovacuum can itself hold an old xmin — that's not a
+    """An anti-wraparound autovacuum can itself hold an old xmin - that's not a
     client problem and must not fire B01."""
     ctx = _minimal_ctx()
     ctx.xmin_blockers = [

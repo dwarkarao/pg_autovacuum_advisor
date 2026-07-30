@@ -22,10 +22,11 @@ WORKER_RULES: list[Rule] = [
         ),
         fix=lambda ctx: None,
         source=(
-            "community heuristic — Nikolay Samokhvalov (postgres.ai, postgres.fm): "
-            "'25% of vCPU count'; Joe Nelson (Citus blog): '5 or 6 for production'"
+            "community heuristic - https://www.citusdata.com/blog/2016/11/04/autovacuum-not-the-enemy/; "
+            "https://postgres.fm/episodes/autovacuum (discussion of worker sizing); "
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-MAX-WORKERS"
         ),
-        caveats="Requires server restart. Also increase cost_limit proportionally — see G03.",
+        caveats="Requires server restart. Also increase cost_limit proportionally - see G03.",
     ),
     Rule(
         id="G03",
@@ -52,10 +53,9 @@ WORKER_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "community heuristic — Tomas Vondra (EDB blog 'Autovacuum Tuning Basics'): "
-            "'The cost limit is global — shared by all running autovacuum workers'; "
-            "Microsoft Azure PostgreSQL docs: 'Increasing the number of autovacuum workers "
-            "doesn't increase the speed of vacuum'"
+            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-COST-LIMIT "
+            "(cost limit 'is distributed proportionally among the running autovacuum workers'); "
+            "https://www.enterprisedb.com/blog/autovacuum-tuning-basics"
         ),
     ),
 ]

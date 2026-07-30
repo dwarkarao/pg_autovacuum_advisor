@@ -13,7 +13,7 @@ THROTTLING_RULES: list[Rule] = [
         pg_max=119999,
         condition=lambda ctx: ctx.effective_cost_delay_ms >= 20,
         message=lambda ctx: (
-            f"autovacuum_vacuum_cost_delay={ctx.effective_cost_delay_ms}ms — the pre-PG12 "
+            f"autovacuum_vacuum_cost_delay={ctx.effective_cost_delay_ms}ms - the pre-PG12 "
             "default calibrated for spinning disks. On SSD/NVMe this makes vacuum run ~10x "
             f"slower than necessary. Estimated read throughput: "
             f"{ctx.read_throughput_mb_s:.0f} MB/s."
@@ -22,11 +22,11 @@ THROTTLING_RULES: list[Rule] = [
             "ALTER SYSTEM SET autovacuum_vacuum_cost_delay = '2ms';\n"
             "SELECT pg_reload_conf();"
         ),
-        source="https://www.postgresql.org/docs/12/release-12.html — default changed from 20ms to 2ms in PG12",
+        source="https://www.postgresql.org/docs/12/release-12.html - default changed from 20ms to 2ms in PG12",
     ),
     Rule(
         id="G10",
-        title="Cost Delay Zero — Write Storm Risk",
+        title="Cost Delay Zero - Write Storm Risk",
         pillar="THROTTLING",
         severity="WARNING",
         applies_to="GLOBAL",
@@ -47,8 +47,8 @@ THROTTLING_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "community heuristic — Jeremy Schneider "
-            "(ardentperf.com/2026/04/12/zero-autovacuum-vacuum-cost-delay-write-storms-and-you/)"
+            "community heuristic - https://ardentperf.com/2026/04/12/zero-autovacuum-vacuum-cost-delay-write-storms-and-you/; "
+            "https://www.postgresql.org/docs/current/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-VACUUM-COST"
         ),
         caveats="0 may be acceptable on dedicated NVMe with no shared storage, but is risky on cloud block storage.",
     ),
@@ -78,10 +78,10 @@ THROTTLING_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "community heuristic — Christophe Pettus (PGExperts/thebuild.com): "
-            "'raising to 1000-2000 lets vacuum finish faster'; "
-            "Tomas Vondra (EDB): '1000-2000 for production'; "
-            "Nikolay Samokhvalov (postgres.fm): 'raise 4-5x depending on disk capacity'"
+            "community heuristic - https://www.enterprisedb.com/blog/autovacuum-tuning-basics "
+            "(recommends 1000-2000 for production); "
+            "https://postgres.fm/episodes/autovacuum; "
+            "https://www.postgresql.org/docs/current/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-VACUUM-COST"
         ),
     ),
     Rule(
@@ -103,7 +103,7 @@ THROTTLING_RULES: list[Rule] = [
             "ALTER SYSTEM SET vacuum_cost_page_miss = 2;\n"
             "SELECT pg_reload_conf();"
         ),
-        source="https://www.postgresql.org/docs/14/release-14.html — changed from 10 to 2",
+        source="https://www.postgresql.org/docs/14/release-14.html - changed from 10 to 2",
         caveats="Also affects manual VACUUM cost accounting, not just autovacuum.",
     ),
     Rule(
@@ -126,8 +126,9 @@ THROTTLING_RULES: list[Rule] = [
         ),
         fix=lambda ctx: _throughput_fix(ctx),
         source=(
-            "community heuristic — Tomas Vondra (EDB blog): throughput calculation formula; "
-            "Nikolay Samokhvalov (postgres.fm): 'should have several hundred MB/s at least'"
+            "community heuristic - throughput formula derived from "
+            "https://www.postgresql.org/docs/current/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-VACUUM-COST; "
+            "https://www.enterprisedb.com/blog/autovacuum-tuning-basics"
         ),
     ),
     Rule(
@@ -172,9 +173,9 @@ THROTTLING_RULES: list[Rule] = [
         ),
         fix=lambda ctx, t: None,
         source=(
-            "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html; "
-            "Tomas Vondra (EDB): 'Workers processing tables with a custom limit are excluded "
-            "from the balancing algorithm'"
+            "https://www.postgresql.org/docs/current/routine-vacuuming.html#AUTOVACUUM "
+            "(workers with per-table cost settings 'are not considered in the balancing "
+            "algorithm')"
         ),
     ),
     Rule(

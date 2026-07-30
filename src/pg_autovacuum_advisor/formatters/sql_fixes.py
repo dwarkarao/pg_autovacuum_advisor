@@ -10,7 +10,7 @@ def format_sql_fixes(ctx: Context, findings: list[Finding]) -> str:
     """Generate a fixes.sql file from findings that have actionable fixes."""
     lines: list[str] = []
 
-    lines.append("-- pg_autovacuum_advisor — Generated Fixes")
+    lines.append("-- pg_autovacuum_advisor - Generated Fixes")
     lines.append(
         f"-- Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}"
     )
@@ -21,7 +21,7 @@ def format_sql_fixes(ctx: Context, findings: list[Finding]) -> str:
     lines.append("-- INFO-only findings do not generate fixes.")
     lines.append("-- Rules with no automated fix do not appear here.")
     lines.append("--")
-    lines.append("-- This file is idempotent — safe to run multiple times.")
+    lines.append("-- This file is idempotent - safe to run multiple times.")
     lines.append("-" * 70)
     lines.append("")
 
@@ -41,13 +41,13 @@ def format_sql_fixes(ctx: Context, findings: list[Finding]) -> str:
     warning_fixes = [f for f in fixable if f.rule.severity == "WARNING"]
 
     if critical_fixes:
-        lines.append("-- ═══ CRITICAL FIXES ═══")
+        lines.append("-- === CRITICAL FIXES ===")
         lines.append("")
         for f in critical_fixes:
             _write_fix_block(f, lines)
 
     if warning_fixes:
-        lines.append("-- ═══ WARNING FIXES ═══")
+        lines.append("-- === WARNING FIXES ===")
         lines.append("")
         for f in warning_fixes:
             _write_fix_block(f, lines)
@@ -56,7 +56,7 @@ def format_sql_fixes(ctx: Context, findings: list[Finding]) -> str:
 
 
 def _write_fix_block(f: Finding, lines: list[str]) -> None:
-    table_str = f" — {f.table[0]}.{f.table[1]}" if f.table else ""
+    table_str = f" - {f.table[0]}.{f.table[1]}" if f.table else ""
     lines.append(f"-- [{f.rule.severity}] {f.rule.id}: {f.rule.title}{table_str}")
     lines.append(f"-- {f.message[:120]}")
     if f.platform_note:

@@ -22,7 +22,7 @@ Rule(
     fix=lambda ctx: (                      # SQL fix, or None
         "ALTER SYSTEM SET some_param = better_value;\nSELECT pg_reload_conf();"
     ),
-    source="https://postgresql.org/docs/... OR 'community heuristic — Name (Org)'",
+    source="https://postgresql.org/docs/... OR 'community heuristic - Name (Org)'",
     caveats="Optional: when this advice might not apply",
 )
 ```
@@ -58,9 +58,8 @@ Every rule MUST have one of:
 
 1. A direct PostgreSQL documentation URL
 2. An explicit "community heuristic" label with:
-   - Named person (first + last name)
-   - Organization or publication
-   - Specific blog post, talk, or URL
+   - A URL to the specific publication (blog post, talk recording, or vendor doc)
+   - Enough context to identify the claim being cited
 
 **Never** cite "common knowledge" or "best practice" without a named source.
 
@@ -142,7 +141,7 @@ ruff check src/ tests/
 - Python 3.9+ (use `from __future__ import annotations` for modern syntax)
 - Format with ruff
 - No comments unless the WHY is non-obvious
-- Rules are data, not code — keep them declarative
+- Rules are data, not code - keep them declarative
 
 ## Testing Against Real Databases
 

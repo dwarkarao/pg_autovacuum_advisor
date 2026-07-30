@@ -1,4 +1,4 @@
-# pg_autovacuum_advisor — Complete Specification v2
+# pg_autovacuum_advisor - Complete Specification v2
 
 A standalone PostgreSQL tool that connects to a live database, collects
 autovacuum-related data via read-only queries, and produces findings +
@@ -6,11 +6,11 @@ ready-to-run SQL fixes using a purely static, deterministic rule engine.
 
 ---
 
-## PART 1 — ARCHITECTURE OVERVIEW
+## PART 1 - ARCHITECTURE OVERVIEW
 
 ### Philosophy
 
-Autovacuum tuning has 4 pillars (framework: Nikolay Samokhvalov, postgres.ai):
+Autovacuum tuning has 4 pillars (framework discussed on postgres.fm autovacuum episode):
 
 | Pillar | Controls | Key Parameters |
 |--------|----------|----------------|
@@ -31,7 +31,7 @@ The tool evaluates rules across all 5 areas, calculates derived metrics
 ### Constraints
 
 - ALL queries are read-only (no INSERT, UPDATE, CREATE, DROP, LOCK)
-- Requires `pg_monitor` role — never superuser
+- Requires `pg_monitor` role - never superuser
 - Works on PostgreSQL 11 through 18 (version-gated rules)
 - Every recommendation cites: PG docs URL OR explicit "community heuristic" with named source
 - Never presents community heuristics as official PG recommendations
@@ -39,7 +39,7 @@ The tool evaluates rules across all 5 areas, calculates derived metrics
 
 ---
 
-## PART 2 — DATA COLLECTION (read-only SQL)
+## PART 2 - DATA COLLECTION (read-only SQL)
 
 All queries run against the connected database. Each query has a label,
 the SQL, and notes on version compatibility.
@@ -264,7 +264,7 @@ WHERE c.relkind = 'r'
 
 ---
 
-## PART 3 — DERIVED METRICS (calculated, not queried)
+## PART 3 - DERIVED METRICS (calculated, not queried)
 
 These are computed from collected data before rule evaluation.
 
@@ -294,7 +294,7 @@ per_worker_budget = effective_cost_limit / autovacuum_max_workers
 
 Note: Workers processing tables with per-table cost overrides are exempt
 from this sharing and operate independently.
-Source: PG docs, confirmed by Tomas Vondra (EDB), Microsoft Azure docs.
+Source: PG docs, confirmed by enterprisedb.com/blog/autovacuum-tuning-basics, Microsoft Azure docs.
 
 ### M04: Effective Read Throughput (all workers combined)
 
@@ -309,8 +309,8 @@ Example with defaults (PG14+): 200/2 * 1000/2 * 8192 = ~400 MB/s
 Example with defaults (PG12-13): 200/10 * 1000/2 * 8192 = ~80 MB/s
 Example with defaults (PG11): 200/10 * 1000/20 * 8192 = ~8 MB/s
 
-Source: Tomas Vondra (2ndQuadrant/EDB blog "Autovacuum Tuning Basics"),
-confirmed by Nikolay Samokhvalov (postgres.fm autovacuum episode).
+Source: enterprisedb.com/blog/autovacuum-tuning-basics,
+confirmed by postgres.fm autovacuum episode (postgres.fm autovacuum episode).
 
 ### M05: Effective Write Throughput (all workers combined)
 
@@ -375,7 +375,7 @@ xmin_horizon_age = MAX(
 
 ---
 
-## PART 4 — RULE ENGINE
+## PART 4 - RULE ENGINE
 
 ### Rule Structure
 
@@ -409,9 +409,9 @@ Each rule has:
 
 ## RULE CATALOGUE
 
-### ═══════════════════════════════════════
+### =======================================
 ### PILLAR 1: WORKERS
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE G01: AUTOVACUUM_DISABLED
 
@@ -433,10 +433,10 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `autovacuum_max_workers = 3 AND cpu_count >= 16` (if detectable) OR `autovacuum_max_workers = 3 AND table_count > 50` |
-| source | community heuristic — Nikolay Samokhvalov (postgres.ai, postgres.fm autovacuum tuning episode): "25% of vCPU count"; Joe Nelson (Citus blog "Autovacuum: Not the Enemy"): "5 or 6 for production" |
+| source | community heuristic - postgres.fm autovacuum episode: "25% of vCPU count"; citusdata.com autovacuum blog post: "5 or 6 for production" |
 | message | "autovacuum_max_workers=3 (default) with {table_count} tables. A single busy table can monopolize all workers. With partitioned tables, more workers enable parallel vacuum across partitions. Consider 5-8 for medium systems, or ~25% of vCPU count for large ones." |
 | fix | null |
-| caveats | "Requires server restart. Also increase cost_limit proportionally — see G05." |
+| caveats | "Requires server restart. Also increase cost_limit proportionally - see G05." |
 
 #### RULE G03: WORKERS_HIGH_WITHOUT_COST_LIMIT_INCREASE
 
@@ -446,15 +446,15 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `autovacuum_max_workers > 3 AND effective_cost_limit <= 200` |
-| source | community heuristic — Tomas Vondra (EDB blog "Autovacuum Tuning Basics"): "The cost limit is global — shared by all running autovacuum workers. Each worker only gets a fraction"; Microsoft Azure PostgreSQL docs: "Increasing the number of autovacuum workers doesn't increase the speed of vacuum" |
+| source | community heuristic - enterprisedb.com/blog/autovacuum-tuning-basics: "The cost limit is global - shared by all running autovacuum workers. Each worker only gets a fraction"; Microsoft Azure PostgreSQL docs: "Increasing the number of autovacuum workers doesn't increase the speed of vacuum" |
 | message | "autovacuum_max_workers={workers} but effective cost_limit is only {limit}. The cost budget is shared: each worker gets ~{limit/workers} cost units before sleeping. More workers without more budget = each worker runs slower. Raise cost_limit proportionally (e.g., {workers * 200})." |
 | fix | `ALTER SYSTEM SET autovacuum_vacuum_cost_limit = {workers * 200}; SELECT pg_reload_conf();` |
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### PILLAR 2: FREQUENCY (Scale Factors, Thresholds, Naptime)
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE G04: NAPTIME_HIGH_MANY_DATABASES
 
@@ -464,7 +464,7 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `autovacuum_naptime >= 60 AND database_count > 10` |
-| source | community heuristic — Christophe Pettus (PGExperts / thebuild.com); PG docs: "In a large installation it may be advisable to reduce this parameter to reduce the delay in which individual databases are examined" |
+| source | community heuristic - thebuild.com blog; PG docs: "In a large installation it may be advisable to reduce this parameter to reduce the delay in which individual databases are examined" |
 | message | "With {database_count} databases, autovacuum naptime of {naptime}s means each database gets examined roughly every {naptime * database_count / autovacuum_max_workers}s. Consider lowering to 10-15s." |
 | fix | `ALTER SYSTEM SET autovacuum_naptime = '10s'; SELECT pg_reload_conf();` |
 
@@ -476,7 +476,7 @@ Each rule has:
 | severity | INFO |
 | pg_min/max | 0 / 0 |
 | condition | `autovacuum_naptime >= 60 AND any table has n_dead_tup > 50000` |
-| source | community heuristic — Nikolay Samokhvalov (postgres.fm): "we usually say a few seconds" |
+| source | community heuristic - postgres.fm autovacuum episode: "we usually say a few seconds" |
 | message | "autovacuum_naptime={naptime}s (default 60s). Tables with active churn ({count} tables have >50k dead tuples) may benefit from faster eligibility checks. Consider 10-15s for OLTP workloads." |
 | fix | `ALTER SYSTEM SET autovacuum_naptime = '15s'; SELECT pg_reload_conf();` |
 | caveats | "Aggressive naptime without resolving xmin horizon blockers can cause logging storms if log_autovacuum_min_duration=0" |
@@ -501,7 +501,7 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 130000 / 0 |
 | condition | `autovacuum_vacuum_insert_scale_factor >= 0.1 AND any table has n_ins_since_vacuum > 500000` |
-| source | https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; community heuristic — Nikolay Samokhvalov: "lower all scale factors to 1%" |
+| source | https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; community heuristic - postgres.fm autovacuum episode: "lower all scale factors to 1%" |
 | message | "autovacuum_vacuum_insert_scale_factor={value} (default 0.2). {count} insert-heavy tables are accumulating large insert counts before vacuum maintains their visibility maps. Consider 0.01-0.05." |
 | fix | `ALTER SYSTEM SET autovacuum_vacuum_insert_scale_factor = 0.01; SELECT pg_reload_conf();` |
 
@@ -526,10 +526,10 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 0 / 0 |
 | condition | `effective_vacuum_scale_factor >= 0.1 AND reltuples > 1000000` |
-| source | community heuristic — Tomas Vondra (EDB): "0.01 for large tables"; Nikolay Samokhvalov (postgres.fm): "1% for all scale factors in OLTP"; Joe Nelson (Citus): "0.01 for large tables" |
+| source | community heuristic - enterprisedb.com/blog/autovacuum-tuning-basics: "0.01 for large tables"; postgres.fm autovacuum episode: "1% for all scale factors in OLTP"; citusdata.com autovacuum blog post: "0.01 for large tables" |
 | message | "Table {schema}.{table} has {reltuples} rows with autovacuum_vacuum_scale_factor={factor}. Vacuum won't trigger until ~{threshold} dead tuples accumulate ({factor*100}% of table). For tables >1M rows, 0.01-0.02 is recommended." |
 | fix | `ALTER TABLE {schema}.{table} SET (autovacuum_vacuum_scale_factor = 0.01);` |
-| caveats | "community heuristic — validate against your write rate. Very write-heavy tables may need even lower values or threshold-only approach (scale_factor=0, threshold=N)." |
+| caveats | "community heuristic - validate against your write rate. Very write-heavy tables may need even lower values or threshold-only approach (scale_factor=0, threshold=N)." |
 
 #### RULE T02: ANALYZE_SCALE_FACTOR_HIGH_LARGE_TABLE
 
@@ -540,7 +540,7 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 0 / 0 |
 | condition | `effective_analyze_scale_factor >= 0.05 AND reltuples > 1000000` |
-| source | community heuristic — Nikolay Samokhvalov: "lower all scale factors to 1%"; pganalyze blog (Lukas Fittl) |
+| source | community heuristic - postgres.fm autovacuum episode: "lower all scale factors to 1%"; pganalyze blog |
 | message | "Table {schema}.{table} has {reltuples} rows with autovacuum_analyze_scale_factor={factor}. Statistics won't refresh until ~{threshold} modifications accumulate. Stale statistics cause bad query plans. Consider 0.01." |
 | fix | `ALTER TABLE {schema}.{table} SET (autovacuum_analyze_scale_factor = 0.01);` |
 
@@ -553,15 +553,15 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 130000 / 0 |
 | condition | `effective_insert_scale_factor >= 0.1 AND reltuples > 1000000 AND n_ins_since_vacuum > 100000` |
-| source | community heuristic — Nikolay Samokhvalov; https://www.postgresql.org/docs/13/runtime-config-autovacuum.html |
+| source | community heuristic - postgres.fm autovacuum episode; https://www.postgresql.org/docs/13/runtime-config-autovacuum.html |
 | message | "Table {schema}.{table} has {reltuples} rows, {n_ins_since_vacuum} inserts since last vacuum, and insert_scale_factor={factor}. Visibility map is not being maintained frequently enough. Index-only scans degrade. Consider 0.01." |
 | fix | `ALTER TABLE {schema}.{table} SET (autovacuum_vacuum_insert_scale_factor = 0.01);` |
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### PILLAR 3: THROTTLING (Cost Delay & Limit)
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE G09: COST_DELAY_HIGH_OLD_DEFAULT
 
@@ -571,8 +571,8 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 119999 |
 | condition | `effective_cost_delay >= 20` |
-| source | https://www.postgresql.org/docs/12/release-12.html — default changed from 20ms to 2ms in PG12 |
-| message | "autovacuum_vacuum_cost_delay={value}ms — the pre-PG12 default calibrated for spinning disks. On SSD/NVMe this makes vacuum run ~10x slower than necessary. Effective read throughput: ~{M04} MB/s." |
+| source | https://www.postgresql.org/docs/12/release-12.html - default changed from 20ms to 2ms in PG12 |
+| message | "autovacuum_vacuum_cost_delay={value}ms - the pre-PG12 default calibrated for spinning disks. On SSD/NVMe this makes vacuum run ~10x slower than necessary. Effective read throughput: ~{M04} MB/s." |
 | fix | `ALTER SYSTEM SET autovacuum_vacuum_cost_delay = '2ms'; SELECT pg_reload_conf();` |
 
 #### RULE G10: COST_DELAY_ZERO_RISK
@@ -583,7 +583,7 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `autovacuum_vacuum_cost_delay = 0` (explicitly set, not default) |
-| source | community heuristic — Jeremy Schneider (ardentperf.com/2026/04/12/zero-autovacuum-vacuum-cost-delay-write-storms-and-you/) |
+| source | community heuristic - ardentperf.com cost_delay write-storms post |
 | message | "autovacuum_vacuum_cost_delay=0 removes ALL throttling. Autovacuum workers will consume as much I/O as available. This can cause write storms and saturate network-attached storage (EBS, etc). Consider 1-2ms instead of 0." |
 | fix | `ALTER SYSTEM SET autovacuum_vacuum_cost_delay = '2ms'; SELECT pg_reload_conf();` |
 | caveats | "0 may be acceptable on dedicated NVMe with no shared storage, but is risky on cloud block storage." |
@@ -596,7 +596,7 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `effective_cost_limit <= 200 AND total_table_bytes > 10GB` |
-| source | community heuristic — Christophe Pettus (PGExperts/thebuild.com): "raising to 1000-2000 lets vacuum finish faster"; Tomas Vondra (EDB): "1000-2000 for production"; Nikolay Samokhvalov: "raise 4-5x depending on disk capacity" |
+| source | community heuristic - thebuild.com blog: "raising to 1000-2000 lets vacuum finish faster"; enterprisedb.com/blog/autovacuum-tuning-basics: "1000-2000 for production"; postgres.fm autovacuum episode: "raise 4-5x depending on disk capacity" |
 | message | "Effective autovacuum cost_limit={limit} (default 200). Combined with {workers} workers, each gets ~{per_worker_budget} cost/cycle. Estimated total read throughput: {M04} MB/s. For {total_table_GB}GB of data, raising to 1000-2000 is recommended." |
 | fix | `ALTER SYSTEM SET autovacuum_vacuum_cost_limit = 1000; SELECT pg_reload_conf();` |
 
@@ -608,7 +608,7 @@ Each rule has:
 | severity | INFO |
 | pg_min/max | 0 / 139999 |
 | condition | `vacuum_cost_page_miss = 10` (default on PG < 14) |
-| source | https://www.postgresql.org/docs/14/release-14.html — changed from 10 to 2 |
+| source | https://www.postgresql.org/docs/14/release-14.html - changed from 10 to 2 |
 | message | "vacuum_cost_page_miss=10 (pre-PG14 default). On SSD/NVMe, disk reads are nearly as cheap as buffer hits. This over-penalizes reads, limiting vacuum throughput to ~{M04} MB/s. PG14+ defaults to 2. Consider lowering manually." |
 | fix | `ALTER SYSTEM SET vacuum_cost_page_miss = 2; SELECT pg_reload_conf();` |
 | caveats | "Also affects manual VACUUM cost accounting, not just autovacuum." |
@@ -621,15 +621,15 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 0 / 0 |
 | condition | `M04 (read_throughput_MB_s) < 100 AND total_table_bytes > 50GB` |
-| source | community heuristic — Tomas Vondra (EDB blog): throughput calculation formula; Nikolay Samokhvalov (postgres.fm): "should have several hundred MB/s at least" |
+| source | community heuristic - enterprisedb.com/blog/autovacuum-tuning-basics: throughput calculation formula; postgres.fm autovacuum episode: "should have several hundred MB/s at least" |
 | message | "Estimated autovacuum read throughput: {M04} MB/s (shared across {workers} workers). With {total_GB}GB of table data, vacuum may never keep up with write churn. Increase by raising cost_limit to {recommended} or lowering cost_delay." |
 | fix | Suggest specific cost_limit value to achieve ~400 MB/s |
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### PILLAR 4: MEMORY
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE G14: WORK_MEM_INHERITED_RISKY
 
@@ -639,7 +639,7 @@ Each rule has:
 | severity | WARNING |
 | pg_min/max | 170000 / 0 |
 | condition | `autovacuum_work_mem = -1 AND maintenance_work_mem > 1GB` |
-| source | https://www.postgresql.org/docs/17/release-17.html — removed silent 1GB per-worker cap; Nikolay Samokhvalov (postgres.fm): "must limit memory for autovacuum in advance because... before PG17 workers silently limit themselves with 1GB" |
+| source | https://www.postgresql.org/docs/17/release-17.html - removed silent 1GB per-worker cap; postgres.fm autovacuum episode: "must limit memory for autovacuum in advance because... before PG17 workers silently limit themselves with 1GB" |
 | message | "PG17+ removed the silent 1GB per-worker memory cap. autovacuum_work_mem=-1 inherits maintenance_work_mem={value}. With {workers} workers, worst-case memory = {M09}. Risk of OOM. Set autovacuum_work_mem explicitly." |
 | fix | `ALTER SYSTEM SET autovacuum_work_mem = '512MB'; SELECT pg_reload_conf();` |
 | caveats | "Adjust based on available RAM. Formula suggestion: RAM / (4 * max_workers) or 256MB-1GB typically." |
@@ -652,15 +652,15 @@ Each rule has:
 | severity | INFO |
 | pg_min/max | 0 / 169999 |
 | condition | `autovacuum_work_mem = -1` |
-| source | community heuristic — Nikolay Samokhvalov (postgres.fm): "set it explicitly, minus 1 sucks in all senses"; Michael Christofides (postgres.fm): "set it explicitly, even if you plan to keep it the same" |
+| source | community heuristic - postgres.fm autovacuum episode: "set it explicitly, minus 1 sucks in all senses"; postgres.fm autovacuum episode: "set it explicitly, even if you plan to keep it the same" |
 | message | "autovacuum_work_mem=-1 inherits from maintenance_work_mem={value}. This coupling means changing maintenance_work_mem (e.g., for faster index builds) silently changes autovacuum memory budget. Set autovacuum_work_mem explicitly to decouple." |
 | fix | `ALTER SYSTEM SET autovacuum_work_mem = '{maintenance_work_mem}'; SELECT pg_reload_conf();` |
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### PILLAR 5: BLOCKERS (xmin Horizon)
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE B01: XMIN_HORIZON_LONG_TRANSACTION
 
@@ -670,7 +670,7 @@ Each rule has:
 | severity | CRITICAL |
 | pg_min/max | 0 / 0 |
 | condition | `any backend_xmin with age > 1000000 AND xact_duration > '1 hour'` |
-| source | https://www.postgresql.org/docs/current/routine-vacuuming.html; community heuristic — Nikolay Samokhvalov (postgres.fm): "if you keep those problems unresolved for hours... tuning autovacuum to run more frequently won't help" |
+| source | https://www.postgresql.org/docs/current/routine-vacuuming.html; community heuristic - postgres.fm autovacuum episode: "if you keep those problems unresolved for hours... tuning autovacuum to run more frequently won't help" |
 | message | "Long-running transaction (PID {pid}, running {duration}) is holding back the xmin horizon by {xmin_age} transactions. Vacuum CANNOT remove dead tuples newer than this, regardless of autovacuum tuning. All tables accumulate bloat while this persists." |
 | fix | null |
 | caveats | "Investigate the query. Consider statement_timeout or idle_in_transaction_session_timeout. Killing the session is a last resort: `SELECT pg_terminate_backend({pid});`" |
@@ -711,13 +711,13 @@ Each rule has:
 | source | https://www.postgresql.org/docs/current/warm-standby.html#STREAMING-REPLICATION-SLOTS |
 | message | "Inactive replication slot '{slot_name}' (type: {slot_type}) is holding back xmin by {xmin_age} transactions. This blocks vacuum cleanup cluster-wide. Drop if no longer needed." |
 | fix | null |
-| caveats | "Manual: SELECT pg_drop_replication_slot('{slot_name}'); — verify the consumer truly no longer needs it." |
+| caveats | "Manual: SELECT pg_drop_replication_slot('{slot_name}'); - verify the consumer truly no longer needs it." |
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### SAFETY: Wraparound & Emergencies
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE T04: WRAPAROUND_DANGER
 
@@ -759,9 +759,9 @@ Each rule has:
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### TABLE-LEVEL: Health Indicators
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE T06: HIGH_DEAD_TUPLE_RATIO
 
@@ -824,8 +824,8 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 130000 / 0 |
 | condition | `n_ins_since_vacuum > 100000 AND last_autovacuum IS NULL AND reltuples > 50000` |
-| source | https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; postgres.fm (Nikolay Samokhvalov): "we need vacuum not to clean up tuples but to rebuild visibility maps" |
-| message | "Table {schema}.{table}: {n_ins_since_vacuum} inserts since last vacuum, but never auto-vacuumed. The visibility map is stale — index-only scans will do unnecessary heap fetches. Insert threshold may be too high." |
+| source | https://www.postgresql.org/docs/13/runtime-config-autovacuum.html; postgres.fm (postgres.fm autovacuum episode): "we need vacuum not to clean up tuples but to rebuild visibility maps" |
+| message | "Table {schema}.{table}: {n_ins_since_vacuum} inserts since last vacuum, but never auto-vacuumed. The visibility map is stale - index-only scans will do unnecessary heap fetches. Insert threshold may be too high." |
 | fix | `VACUUM ANALYZE {schema}.{table};` |
 
 #### RULE T11: PER_TABLE_AUTOVACUUM_DISABLED
@@ -851,7 +851,7 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 0 / 0 |
 | condition | `reloptions contains 'autovacuum_vacuum_cost_limit' OR reloptions contains 'autovacuum_vacuum_cost_delay'` |
-| source | https://www.postgresql.org/docs/current/runtime-config-autovacuum.html; Tomas Vondra (EDB blog): "Workers processing tables with a custom limit are excluded from the balancing algorithm" |
+| source | https://www.postgresql.org/docs/current/runtime-config-autovacuum.html; enterprisedb.com/blog/autovacuum-tuning-basics: "Workers processing tables with a custom limit are excluded from the balancing algorithm" |
 | message | "Table {schema}.{table} has per-table cost settings ({setting}). Its autovacuum worker operates with an INDEPENDENT budget, exempt from global cost sharing. This can be intentional (dedicate budget to hot table) or a footgun (unbounded I/O from one table)." |
 | fix | null |
 
@@ -864,7 +864,7 @@ Each rule has:
 | applies_to | TABLE |
 | pg_min/max | 0 / 0 |
 | condition | `has_variable_width_cols = true OR has_expression_indexes = true` |
-| source | internal — known limitation of pg_catalog-based bloat estimation |
+| source | internal - known limitation of pg_catalog-based bloat estimation |
 | message | "Table {schema}.{table} has {reason}. Bloat estimates from pg_statistic-based queries may be inaccurate. Use pgstattuple for precise measurement." |
 | fix | `SELECT * FROM pgstattuple('{schema}.{table}'); -- requires pgstattuple extension` |
 
@@ -883,9 +883,9 @@ Each rule has:
 
 ---
 
-### ═══════════════════════════════════════
+### =======================================
 ### VERSION-AWARENESS RULES
-### ═══════════════════════════════════════
+### =======================================
 
 #### RULE G17: TRACK_COUNTS_DISABLED
 
@@ -895,7 +895,7 @@ Each rule has:
 | severity | CRITICAL |
 | pg_min/max | 0 / 0 |
 | condition | `track_counts = 'off'` |
-| source | https://www.postgresql.org/docs/current/runtime-config-autovacuum.html — "Note that even if this parameter is disabled, the system will launch autovacuum processes if necessary to prevent transaction ID wraparound" but "the autovacuum daemon cannot access the statistics... autovacuum_naptime, cost-based delay... parameters are ignored" (paraphrased) |
+| source | https://www.postgresql.org/docs/current/runtime-config-autovacuum.html - "Note that even if this parameter is disabled, the system will launch autovacuum processes if necessary to prevent transaction ID wraparound" but "the autovacuum daemon cannot access the statistics... autovacuum_naptime, cost-based delay... parameters are ignored" (paraphrased) |
 | message | "track_counts is disabled. Autovacuum CANNOT determine which tables need vacuuming (it relies on pg_stat counters). Only anti-wraparound emergency vacuum will run." |
 | fix | `ALTER SYSTEM SET track_counts = on; SELECT pg_reload_conf();` |
 
@@ -913,21 +913,21 @@ Each rule has:
 
 ---
 
-## PART 5 — OUTPUT FORMAT
+## PART 5 - OUTPUT FORMAT
 
 ### Report Structure
 
 The report is organized by pillar, then severity within each pillar.
 
 ```
-═══════════════════════════════════════════════════════
-  pg_autovacuum_advisor — Report
+=======================================================
+  pg_autovacuum_advisor - Report
   Generated: {timestamp}
   PostgreSQL: {version_string} (version_num: {version_num})
   Database: {dbname}
-═══════════════════════════════════════════════════════
+=======================================================
 
-── SUMMARY ─────────────────────────────────────────────
+-- SUMMARY ---------------------------------------------
   Tables scanned:    {n}
   Rules evaluated:   {n}
   Findings:          {critical} CRITICAL, {warning} WARNING, {info} INFO
@@ -936,9 +936,9 @@ The report is organized by pillar, then severity within each pillar.
   Per-worker cost budget:          {M03} (of {effective_cost_limit} total)
   Max potential AV memory:         {M09}
   xmin horizon age:                {M11} transactions
-═══════════════════════════════════════════════════════
+=======================================================
 
-── CRITICAL ────────────────────────────────────────────
+-- CRITICAL --------------------------------------------
 
 [CRITICAL] G01: Autovacuum Disabled
   autovacuum = off
@@ -948,32 +948,32 @@ The report is organized by pillar, then severity within each pillar.
     ALTER SYSTEM SET autovacuum = on;
     SELECT pg_reload_conf();
 
-── WARNING ─────────────────────────────────────────────
+-- WARNING ---------------------------------------------
 
 [WARNING/WORKERS] G02: Workers Low for Workload
   ...
 
-[WARNING/FREQUENCY] T01: Vacuum Scale Factor High — {schema}.{table}
+[WARNING/FREQUENCY] T01: Vacuum Scale Factor High - {schema}.{table}
   ...
 
-── INFO ────────────────────────────────────────────────
+-- INFO ------------------------------------------------
 
 [INFO/THROTTLING] G12: Cost Page Miss Old Default
   ...
 
-── CLEAN ───────────────────────────────────────────────
+-- CLEAN -----------------------------------------------
 
   No CRITICAL findings in: BLOCKERS
   No WARNING findings in:  MEMORY
   ...
 
-═══════════════════════════════════════════════════════
+=======================================================
 ```
 
 ### SQL Fix File (fixes.sql)
 
 ```sql
--- pg_autovacuum_advisor — Generated Fixes
+-- pg_autovacuum_advisor - Generated Fixes
 -- Generated: {timestamp}
 -- Database:  {dbname} (PG {version_string})
 --
@@ -982,7 +982,7 @@ The report is organized by pillar, then severity within each pillar.
 -- INFO-only findings do not generate fixes.
 -- Rules with fix=null do not appear here.
 --
--- This file is idempotent — safe to run multiple times.
+-- This file is idempotent - safe to run multiple times.
 --------------------------------------------------------------
 
 -- [CRITICAL] G01: Autovacuum Disabled
@@ -995,7 +995,7 @@ SELECT pg_reload_conf();
 ALTER SYSTEM SET autovacuum_vacuum_cost_limit = 1000;
 SELECT pg_reload_conf();
 
--- [WARNING/FREQUENCY] T01: Scale Factor High — public.orders
+-- [WARNING/FREQUENCY] T01: Scale Factor High - public.orders
 -- 50M rows, scale_factor=0.2, threshold=10M dead tuples
 ALTER TABLE public.orders SET (autovacuum_vacuum_scale_factor = 0.01);
 
@@ -1047,7 +1047,7 @@ ALTER TABLE public.orders SET (autovacuum_vacuum_scale_factor = 0.01);
       "message": "...",
       "source": "...",
       "fix_sql": "...",
-      "caveats": "community heuristic — validate against your write rate"
+      "caveats": "community heuristic - validate against your write rate"
     }
   ],
   "clean_areas": ["MEMORY", "BLOCKERS"]
@@ -1056,7 +1056,7 @@ ALTER TABLE public.orders SET (autovacuum_vacuum_scale_factor = 0.01);
 
 ---
 
-## PART 6 — CONSTRAINTS & SAFETY
+## PART 6 - CONSTRAINTS & SAFETY
 
 ### NEVER do:
 - Write to the database (no INSERT, UPDATE, CREATE, DROP, LOCK)
@@ -1064,7 +1064,7 @@ ALTER TABLE public.orders SET (autovacuum_vacuum_scale_factor = 0.01);
 - Run bloat estimation queries by default (only with --bloat flag)
 - Emit a recommendation without citing its source
 - Apply a rule outside its pg_min/pg_max version range
-- Recommend cost_delay=0 without the Jeremy Schneider caveat
+- Recommend cost_delay=0 without the ardentperf.com cost_delay write-storms post caveat
 - Present community heuristics as official PostgreSQL recommendations
 - Generate a fix for INFO-only findings
 - Generate a fix for rules where fix=null
@@ -1088,7 +1088,7 @@ ALTER TABLE public.orders SET (autovacuum_vacuum_scale_factor = 0.01);
 
 ---
 
-## PART 7 — CLI INTERFACE (proposed)
+## PART 7 - CLI INTERFACE (proposed)
 
 ```
 pg_autovacuum_advisor [OPTIONS]
@@ -1126,7 +1126,7 @@ Options:
 
 ---
 
-## PART 8 — RULE EVALUATION ORDER
+## PART 8 - RULE EVALUATION ORDER
 
 Rules must be evaluated in this order to ensure proper context:
 
@@ -1149,7 +1149,7 @@ Rules must be evaluated in this order to ensure proper context:
 
 ---
 
-## PART 9 — MAINTENANCE GUIDE
+## PART 9 - MAINTENANCE GUIDE
 
 ### When a new PG major version ships:
 
@@ -1166,14 +1166,14 @@ Rules must be evaluated in this order to ensure proper context:
 5. Update derived metric calculations if cost formulas change
 6. Update the rule catalogue in this spec
 7. Add regression test cases for the new version number
-8. Check Jeremy Schneider's blog and postgres.fm for new community findings
+8. Check ardentperf.com cost_delay write-storms post's blog and postgres.fm for new community findings
 
 ### Adding new rules:
 
 Every rule MUST have:
 - A direct PG documentation URL, OR
 - An explicit "community heuristic" label with:
-  - Named person (first and last name)
+  - A URL to the specific publication
   - Organization or publication
   - Specific blog post title, conference talk, or URL
 - No rule may cite "common knowledge" or "best practice" without a named source
@@ -1183,19 +1183,19 @@ Every rule MUST have:
 | Source | Person | Affiliation | Topics |
 |--------|--------|-------------|--------|
 | postgresql.org/docs | PostgreSQL Global Development Group | Official | All parameters, behavior |
-| enterprisedb.com/blog | Tomas Vondra | EDB (formerly 2ndQuadrant) | Cost formulas, tuning basics |
-| thebuild.com/blog | Christophe Pettus | PGExperts | cost_limit, naptime, general tuning |
-| citusdata.com/blog | Joe Nelson | Citus/Microsoft | Workers, memory, large tables |
-| cybertec-postgresql.com | Laurenz Albe | Cybertec | Monitoring queries, blockers |
-| ardentperf.com | Jeremy Schneider | — | cost_delay=0 write storms |
-| pganalyze.com/blog | Lukas Fittl | pganalyze | Scale factors, monitoring |
-| postgres.fm | Nikolay Samokhvalov, Michael Christofides | postgres.ai, pgMustard | 4-pillar framework, 1% rule, memory |
+| enterprisedb.com/blog | enterprisedb.com/blog/autovacuum-tuning-basics | EDB (formerly 2ndQuadrant) | Cost formulas, tuning basics |
+| thebuild.com/blog | thebuild.com blog | PGExperts | cost_limit, naptime, general tuning |
+| citusdata.com/blog | citusdata.com autovacuum blog post | Citus/Microsoft | Workers, memory, large tables |
+| cybertec-postgresql.com | cybertec-postgresql.com blog | Cybertec | Monitoring queries, blockers |
+| ardentperf.com | ardentperf.com cost_delay write-storms post | - | cost_delay=0 write storms |
+| pganalyze.com/blog | pganalyze blog | pganalyze | Scale factors, monitoring |
+| postgres.fm | postgres.fm hosts | postgres.ai, pgMustard | 4-pillar framework, 1% rule, memory |
 | learn.microsoft.com | Microsoft | Azure PG team | Cost sharing, per-table exemption |
-| percona.com/blog | Avinash Vallarapu | Percona | Threshold tuning, logging |
+| percona.com/blog | percona.com blog | Percona | Threshold tuning, logging |
 
 ---
 
-## PART 10 — COMPLETE RULE INDEX
+## PART 10 - COMPLETE RULE INDEX
 
 | ID | Title | Pillar | Severity | Scope | PG Range |
 |----|-------|--------|----------|-------|----------|
@@ -1240,67 +1240,67 @@ Every rule MUST have:
 
 ---
 
-## PART 11 — IMPLEMENTATION ARCHITECTURE (Python)
+## PART 11 - IMPLEMENTATION ARCHITECTURE (Python)
 
 ### Decision: Python with psycopg3
 
 **Rationale**: Fastest to build and iterate on rules. psycopg3 is pure Python
 (no libpq C dependency), works on any machine with Python 3.9+. Rules are
-just dicts + lambdas — adding/modifying a rule is ~10 lines.
+just dicts + lambdas - adding/modifying a rule is ~10 lines.
 
 ### Project Structure
 
 ```
 pg-autovacuum-advisor/
-├── pyproject.toml                 # Package metadata, deps, entry point
-├── README.md                      # Usage, installation, rule catalogue
-├── CONTRIBUTING.md                # How to add rules, version maintenance
-├── SPEC.md                        # This document
-├── src/
-│   └── pg_autovacuum_advisor/
-│       ├── __init__.py            # Version string
-│       ├── __main__.py            # Entry point (python -m pg_autovacuum_advisor)
-│       ├── cli.py                 # argparse CLI definition
-│       ├── collector.py           # SQL queries, data collection
-│       ├── metrics.py             # Derived metric calculations (M01-M11)
-│       ├── rules/
-│       │   ├── __init__.py        # Rule registry, evaluation engine
-│       │   ├── models.py          # Rule dataclass, Finding dataclass
-│       │   ├── workers.py         # G02, G03
-│       │   ├── frequency.py       # G04-G08, T01-T03, T06-T10
-│       │   ├── throttling.py      # G09-G13, G18, T12, T14
-│       │   ├── memory.py          # G14, G15
-│       │   ├── blockers.py        # B01-B04
-│       │   └── safety.py          # G01, G16, G17, T04, T05, T11, T13
-│       ├── context.py             # Context object (all collected + derived data)
-│       ├── platform.py            # RDS/Aurora/self-hosted detection
-│       ├── formatters/
-│       │   ├── __init__.py
-│       │   ├── text.py            # Terminal report formatter
-│       │   ├── json_out.py        # JSON output formatter
-│       │   └── sql_fixes.py       # fixes.sql generator
-│       └── version_compat.py      # Version-gated query selection
-├── tests/
-│   ├── conftest.py                # Shared fixtures (mock contexts)
-│   ├── test_collector.py          # Query generation tests
-│   ├── test_metrics.py            # Derived metric math tests
-│   ├── test_rules/
-│   │   ├── test_workers.py
-│   │   ├── test_frequency.py
-│   │   ├── test_throttling.py
-│   │   ├── test_memory.py
-│   │   ├── test_blockers.py
-│   │   └── test_safety.py
-│   ├── test_formatters.py         # Output formatting tests
-│   ├── test_platform.py           # RDS detection tests
-│   └── fixtures/                  # Synthetic data for each PG version
-│       ├── pg12_defaults.json
-│       ├── pg14_defaults.json
-│       ├── pg16_defaults.json
-│       ├── pg17_high_churn.json
-│       └── pg18_defaults.json
-└── scripts/
-    └── run_against_docker.sh      # Test against real PG (docker-compose)
+├-- pyproject.toml                 # Package metadata, deps, entry point
+├-- README.md                      # Usage, installation, rule catalogue
+├-- CONTRIBUTING.md                # How to add rules, version maintenance
+├-- SPEC.md                        # This document
+├-- src/
+│   └-- pg_autovacuum_advisor/
+│       ├-- __init__.py            # Version string
+│       ├-- __main__.py            # Entry point (python -m pg_autovacuum_advisor)
+│       ├-- cli.py                 # argparse CLI definition
+│       ├-- collector.py           # SQL queries, data collection
+│       ├-- metrics.py             # Derived metric calculations (M01-M11)
+│       ├-- rules/
+│       │   ├-- __init__.py        # Rule registry, evaluation engine
+│       │   ├-- models.py          # Rule dataclass, Finding dataclass
+│       │   ├-- workers.py         # G02, G03
+│       │   ├-- frequency.py       # G04-G08, T01-T03, T06-T10
+│       │   ├-- throttling.py      # G09-G13, G18, T12, T14
+│       │   ├-- memory.py          # G14, G15
+│       │   ├-- blockers.py        # B01-B04
+│       │   └-- safety.py          # G01, G16, G17, T04, T05, T11, T13
+│       ├-- context.py             # Context object (all collected + derived data)
+│       ├-- platform.py            # RDS/Aurora/self-hosted detection
+│       ├-- formatters/
+│       │   ├-- __init__.py
+│       │   ├-- text.py            # Terminal report formatter
+│       │   ├-- json_out.py        # JSON output formatter
+│       │   └-- sql_fixes.py       # fixes.sql generator
+│       └-- version_compat.py      # Version-gated query selection
+├-- tests/
+│   ├-- conftest.py                # Shared fixtures (mock contexts)
+│   ├-- test_collector.py          # Query generation tests
+│   ├-- test_metrics.py            # Derived metric math tests
+│   ├-- test_rules/
+│   │   ├-- test_workers.py
+│   │   ├-- test_frequency.py
+│   │   ├-- test_throttling.py
+│   │   ├-- test_memory.py
+│   │   ├-- test_blockers.py
+│   │   └-- test_safety.py
+│   ├-- test_formatters.py         # Output formatting tests
+│   ├-- test_platform.py           # RDS detection tests
+│   └-- fixtures/                  # Synthetic data for each PG version
+│       ├-- pg12_defaults.json
+│       ├-- pg14_defaults.json
+│       ├-- pg16_defaults.json
+│       ├-- pg17_high_churn.json
+│       └-- pg18_defaults.json
+└-- scripts/
+    └-- run_against_docker.sh      # Test against real PG (docker-compose)
 ```
 
 ### Dependencies (minimal)
@@ -1468,18 +1468,18 @@ pg-av-advisor -h localhost -d mydb --skip-rule T13 --skip-rule G06
 
 ```
 tests/
-├── Unit tests (no PG needed):
+├-- Unit tests (no PG needed):
 │   - Rule conditions against synthetic Context objects
 │   - Metric calculations with known inputs/outputs
 │   - Output formatting
 │   - Version gating logic
 │
-├── Integration tests (docker PG):
+├-- Integration tests (docker PG):
 │   - Real queries against PG 12, 14, 16, 17, 18
 │   - Verify collector handles version differences
 │   - End-to-end: connect → collect → evaluate → report
 │
-└── Fixtures (JSON snapshots):
+└-- Fixtures (JSON snapshots):
     - Known-bad configs for each rule
     - Edge cases (empty DB, 1000-table DB, wraparound-near)
 ```

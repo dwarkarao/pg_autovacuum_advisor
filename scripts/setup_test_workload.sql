@@ -1,4 +1,4 @@
--- pg_autovacuum_advisor — test workload
+-- pg_autovacuum_advisor - test workload
 -- Creates tables designed to trigger specific rules, so the advisor's
 -- findings can be validated against known-bad configurations.
 
@@ -16,7 +16,7 @@ SELECT (random()*100000)::int, (random()*1000)::numeric(10,2),
 FROM generate_series(1, 1_500_000);
 
 -- T06: high dead-tuple ratio (update a third, disable autovacuum on it first
--- so the dead tuples stay put) — also triggers T11 (per-table disabled)
+-- so the dead tuples stay put) - also triggers T11 (per-table disabled)
 CREATE TABLE bloated_queue (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     payload jsonb,
