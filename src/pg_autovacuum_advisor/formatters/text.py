@@ -24,9 +24,11 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
     warnings = [f for f in findings if f.rule.severity == "WARNING"]
     infos = [f for f in findings if f.rule.severity == "INFO"]
 
+    from ..rules import ALL_RULES
+
     lines.append("── SUMMARY " + "─" * 58)
     lines.append(f"  Tables scanned:    {ctx.table_count}")
-    lines.append(f"  Rules evaluated:   36")
+    lines.append(f"  Rules evaluated:   {len(ALL_RULES)}")
     lines.append(
         f"  Findings:          {len(critical)} CRITICAL, "
         f"{len(warnings)} WARNING, {len(infos)} INFO"

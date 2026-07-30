@@ -61,7 +61,9 @@ THROTTLING_RULES: list[Rule] = [
         pg_min=0,
         pg_max=0,
         condition=lambda ctx: (
-            ctx.effective_cost_limit <= 200 and ctx.total_table_bytes > 10_000_000_000
+            ctx.effective_cost_limit <= 200
+            and ctx.total_table_bytes > 10_000_000_000
+            and ctx.effective_cost_delay_ms > 0
         ),
         message=lambda ctx: (
             f"Effective autovacuum cost_limit={ctx.effective_cost_limit} (default 200). "

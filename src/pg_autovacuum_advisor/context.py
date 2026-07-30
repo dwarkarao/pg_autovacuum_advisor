@@ -23,7 +23,11 @@ class GucValue:
 
     @property
     def is_default(self) -> bool:
-        return self.source in ("default", "configuration file")
+        return self.source == "default"
+
+    @property
+    def is_explicitly_set(self) -> bool:
+        return self.source != "default"
 
 
 @dataclass

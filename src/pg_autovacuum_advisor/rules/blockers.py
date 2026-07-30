@@ -17,6 +17,7 @@ BLOCKER_RULES: list[Rule] = [
             and b.xact_duration_seconds is not None
             and b.xact_duration_seconds > 3600
             and b.state not in ("idle in transaction", "idle in transaction (aborted)")
+            and b.backend_type == "client backend"
             for b in ctx.xmin_blockers
         ),
         message=lambda ctx: _long_txn_msg(ctx),
@@ -110,6 +111,7 @@ def _long_txn_msg(ctx) -> str:
             and b.xact_duration_seconds is not None
             and b.xact_duration_seconds > 3600
             and b.state not in ("idle in transaction", "idle in transaction (aborted)")
+            and b.backend_type == "client backend"
         ):
             if worst is None or b.xmin_age > worst.xmin_age:
                 worst = b

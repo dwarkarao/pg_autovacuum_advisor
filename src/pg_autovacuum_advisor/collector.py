@@ -25,8 +25,7 @@ SELECT current_setting('server_version_num')::int AS version_num,
 Q_GUCS = """
 SELECT name, setting, unit, boot_val, reset_val, source, context
 FROM pg_settings
-WHERE name LIKE '%%autovacuum%%'
-   OR name LIKE '%%vacuum%%'
+WHERE name LIKE '%vacuum%'
    OR name IN ('maintenance_work_mem', 'shared_buffers', 'track_counts');
 """
 
