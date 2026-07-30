@@ -129,3 +129,91 @@ def test_g06_insert_vacuum_not_applicable_pg12():
     g06 = [f for f in findings if f.rule.id == "G06"]
     assert len(g06) == 1
     assert "PG13" in g06[0].message
+
+
+def test_t15_visibility_map_stale():
+    from datetime import datetime, timezone
+
+    ctx = _ctx_with_tables()
+    ctx.tables = [
+        TableStats(
+            schema="public", name="read_heavy",
+            n_live_tup=5_000_000, n_dead_tup=100,
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=datetime(2026, 7, 29, tzinfo=timezone.utc),
+            last_autoanalyze=None, last_vacuum=None, last_analyze=None,
+            autovacuum_count=3, autoanalyze_count=1,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.sizes = {
+        ("public", "read_heavy"): TableSize(
+            schema="public", name="read_heavy",
+            reltuples=5_000_000, relpages=50_000,
+            relallvisible=10_000,  # only 20% all-visible
+            table_bytes=400_000_000, total_bytes=500_000_000,
+            has_variable_width_cols=False, has_expression_indexes=False,
+        ),
+    }
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    t15 = [f for f in findings if f.rule.id == "T15"]
+    assert len(t15) == 1
+    assert "20%" in t15[0].message
+
+
+def test_t15_not_triggered_when_vm_fresh():
+    from datetime import datetime, timezone
+
+    ctx = _ctx_with_tables()
+    ctx.tables = [
+        TableStats(
+            schema="public", name="healthy",
+            n_live_tup=5_000_000, n_dead_tup=100,
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=datetime(2026, 7, 29, tzinfo=timezone.utc),
+            last_autoanalyze=None, last_vacuum=None, last_analyze=None,
+            autovacuum_count=3, autoanalyze_count=1,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.sizes = {
+        ("public", "healthy"): TableSize(
+            schema="public", name="healthy",
+            reltuples=5_000_000, relpages=50_000,
+            relallvisible=48_000,  # 96% all-visible
+            table_bytes=400_000_000, total_bytes=500_000_000,
+            has_variable_width_cols=False, has_expression_indexes=False,
+        ),
+    }
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "T15"]
+
+
+def test_t15_not_triggered_never_vacuumed():
+    """Never-vacuumed tables are T07/T10 territory; T15 requires vacuum history."""
+    ctx = _ctx_with_tables()
+    ctx.tables = [
+        TableStats(
+            schema="public", name="fresh_load",
+            n_live_tup=5_000_000, n_dead_tup=0,
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=None, last_analyze=None,
+            autovacuum_count=0, autoanalyze_count=0,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.sizes = {
+        ("public", "fresh_load"): TableSize(
+            schema="public", name="fresh_load",
+            reltuples=5_000_000, relpages=50_000,
+            relallvisible=0,
+            table_bytes=400_000_000, total_bytes=500_000_000,
+            has_variable_width_cols=False, has_expression_indexes=False,
+        ),
+    }
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "T15"]

@@ -93,3 +93,42 @@ def test_g10_cost_delay_zero():
     g10 = [f for f in findings if f.rule.id == "G10"]
     assert len(g10) == 1
     assert "write storms" in g10[0].message.lower()
+
+
+def test_g19_wal_churn_corroboration():
+    ctx = _ctx_with_large_tables()
+    ctx.pgss_installed = True
+    ctx.pgss_total_wal_bytes = 10_000_000_000   # 10 GB
+    ctx.pgss_upd_del_wal_bytes = 7_000_000_000  # 70% from UPDATE/DELETE
+    findings = evaluate_rules(ctx)
+    g19 = [f for f in findings if f.rule.id == "G19"]
+    assert len(g19) == 1
+    assert "70%" in g19[0].message
+    assert g19[0].fix_sql is None
+
+
+def test_g19_skipped_without_pgss():
+    ctx = _ctx_with_large_tables()
+    assert ctx.pgss_installed is False
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "G19"]
+
+
+def test_g19_skipped_when_cost_limit_already_raised():
+    ctx = _ctx_with_large_tables(
+        autovacuum_vacuum_cost_limit=make_guc("autovacuum_vacuum_cost_limit", "1000")
+    )
+    ctx.pgss_installed = True
+    ctx.pgss_total_wal_bytes = 10_000_000_000
+    ctx.pgss_upd_del_wal_bytes = 7_000_000_000
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "G19"]
+
+
+def test_g19_skipped_on_read_mostly_workload():
+    ctx = _ctx_with_large_tables()
+    ctx.pgss_installed = True
+    ctx.pgss_total_wal_bytes = 10_000_000_000
+    ctx.pgss_upd_del_wal_bytes = 1_000_000_000  # only 10%
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "G19"]

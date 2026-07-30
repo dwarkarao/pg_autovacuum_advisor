@@ -1,6 +1,6 @@
 # pg_autovacuum_advisor
 
-A static, read-only PostgreSQL autovacuum configuration advisor. Connects to any PostgreSQL database (self-hosted, RDS, or Aurora), evaluates 36 rules across 5 tuning pillars, and produces actionable findings with ready-to-run SQL fixes.
+A static, read-only PostgreSQL autovacuum configuration advisor. Connects to any PostgreSQL database (self-hosted, RDS, or Aurora), evaluates 38 rules across 5 tuning pillars, and produces actionable findings with ready-to-run SQL fixes.
 
 ## Why This Exists
 
@@ -18,7 +18,7 @@ Background reading: [PostgreSQL Routine Vacuuming documentation](https://www.pos
 │  ↓                                              │
 │  Compute derived metrics (throughput, budgets)  │
 │  ↓                                              │
-│  Evaluate 36 rules (version-gated, cited)       │
+│  Evaluate 38 rules (version-gated, cited)       │
 │  ↓                                              │
 │  Output: report + fixes.sql + JSON              │
 └-------------------------------------------------┘
@@ -122,9 +122,14 @@ The [`pg_monitor` role](https://www.postgresql.org/docs/current/predefined-roles
 | Self-hosted | `GRANT pg_monitor TO your_user;` |
 | RDS / Aurora | Same grant works; the `rds_superuser` role also has sufficient access |
 
-### Optional (only for the `--bloat` flag)
+### Optional extensions (detected automatically, never required)
 
-Precise bloat measurement suggestions reference the [`pgstattuple` extension](https://www.postgresql.org/docs/current/pgstattuple.html). If you want to run those follow-up queries: `CREATE EXTENSION pgstattuple;` (available on RDS/Aurora from the default extension list). The advisor itself never requires it.
+| Extension | What it unlocks |
+|-----------|-----------------|
+| [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) | Rule G19: corroborates write-churn findings using per-statement WAL generation stats (`wal_bytes`, PG13+). If installed, the tool reads it; if not, the rule is skipped silently. Already in `shared_preload_libraries` by default on all current RDS and Aurora PostgreSQL versions; just run `CREATE EXTENSION pg_stat_statements;` |
+| [`pgstattuple`](https://www.postgresql.org/docs/current/pgstattuple.html) | Referenced by the `--bloat` follow-up suggestions for precise bloat measurement. `CREATE EXTENSION pgstattuple;` |
+
+Note on pg_stat_statements and autovacuum: the extension tracks statements, not tables, and autovacuum's own work never appears in it (autovacuum workers do not execute SQL). Per-table autovacuum decisions in this tool are always driven by `pg_stat_user_tables` and `pg_class`; pg_stat_statements only raises or lowers confidence in workload-level findings.
 
 ## Example Output
 
@@ -189,7 +194,7 @@ pg-av-advisor -d mydb -q || echo "Autovacuum configuration needs attention"
 
 ## Rule Catalogue
 
-36 rules, all version-gated (PG11-PG18):
+38 rules, all version-gated (PG11-PG18):
 
 | ID | Pillar | Severity | Title | PG Range |
 |----|--------|----------|-------|----------|
@@ -229,6 +234,8 @@ pg-av-advisor -d mydb -q || echo "Autovacuum configuration needs attention"
 | T12 | THROTTLING | INFO | Per-Table Cost Limit Exempt | all |
 | T13 | SAFETY | INFO | Bloat Estimate Unreliable | all |
 | T14 | THROTTLING | INFO | Long-Running Vacuum | all |
+| T15 | FREQUENCY | WARNING | Visibility Map Stale - Large Table | all |
+| G19 | THROTTLING | INFO | Write-Heavy Workload Confirmed by WAL Stats (needs pg_stat_statements) | 13+ |
 
 ## Platform Support
 
@@ -284,7 +291,7 @@ pg-av-advisor --dry-run
 
 1. **Collector** (`collector.py`) - 14 read-only SQL queries, version-gated
 2. **Metrics** (`metrics.py`) - Computes derived values (effective throughput, per-worker budget, max memory)
-3. **Rules** (`rules/`) - 36 rules as data structures with lambda conditions
+3. **Rules** (`rules/`) - 38 rules as data structures with lambda conditions
 4. **Platform** (`platform.py`) - Detects RDS/Aurora, adapts fix output
 5. **Formatters** (`formatters/`) - Text report, JSON, and SQL fixes
 
