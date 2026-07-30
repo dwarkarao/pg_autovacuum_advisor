@@ -313,6 +313,29 @@ FREQUENCY_RULES: list[Rule] = [
             "index-only scans)"
         ),
     ),
+    Rule(
+        id="T15",
+        title="Visibility Map Stale - Large Table",
+        pillar="FREQUENCY",
+        severity="WARNING",
+        applies_to="TABLE",
+        pg_min=0,
+        pg_max=0,
+        condition=lambda ctx, t: _vm_stale(ctx, t),
+        message=lambda ctx, t: _vm_stale_msg(ctx, t),
+        fix=lambda ctx, t: f"VACUUM {t.schema}.{t.name};",
+        source=(
+            "https://www.postgresql.org/docs/current/storage-vm.html (only vacuum sets "
+            "all-visible bits); "
+            "https://www.postgresql.org/docs/current/indexes-index-only-scans.html "
+            "(index-only scans need the visibility map to skip heap fetches)"
+        ),
+        caveats=(
+            "A low all-visible fraction is expected on write-hot tables; it matters most "
+            "for tables that serve index-only scans. Lower the table's scale factors if "
+            "this recurs after a manual VACUUM."
+        ),
+    ),
 ]
 
 
@@ -368,3 +391,32 @@ def _stale_analyze(ctx, t) -> bool:
     else:
         last = t.last_autoanalyze
     return (now - last) > timedelta(days=1)
+
+
+def _vm_stale(ctx, t) -> bool:
+    size = ctx.sizes.get((t.schema, t.name))
+    if size is None:
+        return False
+    frac = size.visibility_fraction
+    if frac is None:
+        return False
+    # Only meaningful on tables big enough that heap fetches hurt,
+    # and only when the table has actually been vacuumed before
+    # (never-vacuumed tables are covered by T07/T10).
+    return (
+        size.relpages > 10000          # > ~80 MB
+        and frac < 0.5
+        and (t.last_autovacuum is not None or t.last_vacuum is not None)
+    )
+
+
+def _vm_stale_msg(ctx, t) -> str:
+    size = ctx.sizes.get((t.schema, t.name))
+    frac = size.visibility_fraction if size else 0
+    return (
+        f"Table {t.schema}.{t.name}: only {frac * 100:.0f}% of its "
+        f"{size.relpages:,} pages are marked all-visible in the visibility map. "
+        "Index-only scans on this table must fetch heap pages for the rest, "
+        "degrading toward regular index scans. Vacuum is not running often "
+        "enough to keep the visibility map fresh."
+    )

@@ -156,6 +156,43 @@ THROTTLING_RULES: list[Rule] = [
         source="https://www.postgresql.org/docs/16/runtime-config-resource.html",
     ),
     Rule(
+        id="G19",
+        title="Write-Heavy Workload Confirmed by WAL Stats",
+        pillar="THROTTLING",
+        severity="INFO",
+        applies_to="GLOBAL",
+        pg_min=130000,
+        pg_max=0,
+        condition=lambda ctx: (
+            ctx.pgss_installed
+            and ctx.pgss_total_wal_bytes is not None
+            and ctx.pgss_total_wal_bytes > 1_000_000_000
+            and ctx.pgss_upd_del_wal_bytes is not None
+            and (ctx.pgss_upd_del_wal_bytes / ctx.pgss_total_wal_bytes) > 0.5
+            and ctx.effective_cost_limit <= 200
+        ),
+        message=lambda ctx: (
+            f"pg_stat_statements shows "
+            f"{ctx.pgss_upd_del_wal_bytes / ctx.pgss_total_wal_bytes * 100:.0f}% of WAL "
+            f"({ctx.pgss_upd_del_wal_bytes / (1024**3):.1f} GB of "
+            f"{ctx.pgss_total_wal_bytes / (1024**3):.1f} GB since stats reset) comes from "
+            "UPDATE/DELETE statements. This workload generates dead tuples at a high rate, "
+            "but autovacuum is still on the default cost budget. This strengthens the case "
+            "for raising cost_limit and lowering per-table scale factors on hot tables."
+        ),
+        fix=lambda ctx: None,
+        source=(
+            "https://www.postgresql.org/docs/current/pgstatstatements.html (wal_bytes, PG13+); "
+            "https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-BASICS "
+            "(UPDATE/DELETE produce dead row versions that only vacuum reclaims)"
+        ),
+        caveats=(
+            "Corroborating signal only: WAL is attributed to statements, not tables, and "
+            "counters are cumulative since the last pg_stat_statements reset. Use "
+            "pg_stat_user_tables dead-tuple counts for per-table decisions."
+        ),
+    ),
+    Rule(
         id="T12",
         title="Per-Table Cost Limit Exempt",
         pillar="THROTTLING",

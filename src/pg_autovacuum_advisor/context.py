@@ -58,6 +58,15 @@ class TableSize:
     total_bytes: int
     has_variable_width_cols: bool
     has_expression_indexes: bool
+    relallvisible: int = 0
+
+    @property
+    def visibility_fraction(self) -> float | None:
+        """Fraction of pages marked all-visible in the visibility map.
+        None when relpages is 0 (empty or never-analyzed table)."""
+        if self.relpages <= 0:
+            return None
+        return self.relallvisible / self.relpages
 
 
 @dataclass
@@ -145,6 +154,11 @@ class Context:
 
     # Platform
     platform: str = "self-hosted"  # "self-hosted" | "rds" | "aurora"
+
+    # pg_stat_statements (optional; None when extension not installed)
+    pgss_installed: bool = False
+    pgss_total_wal_bytes: int | None = None
+    pgss_upd_del_wal_bytes: int | None = None
 
     def guc_int(self, name: str, default: int = 0) -> int:
         guc = self.gucs.get(name)

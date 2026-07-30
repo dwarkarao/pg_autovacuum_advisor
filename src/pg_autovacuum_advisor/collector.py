@@ -56,6 +56,7 @@ Q_TABLE_SIZES = """
 SELECT n.nspname AS schemaname, c.relname,
        c.reltuples::bigint AS reltuples,
        c.relpages,
+       c.relallvisible,
        pg_relation_size(c.oid) AS table_bytes,
        pg_total_relation_size(c.oid) AS total_bytes,
        EXISTS (
@@ -72,6 +73,25 @@ FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind = 'r'
   AND n.nspname NOT IN ('pg_catalog', 'information_schema');
+"""
+
+Q_PGSS_AVAILABLE = """
+SELECT EXISTS (
+  SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'
+) AS installed;
+"""
+
+Q_PGSS_WAL = """
+SELECT
+  sum(wal_bytes) FILTER (
+    WHERE upper(left(ltrim(query), 6)) IN ('UPDATE', 'DELETE')
+       OR upper(left(ltrim(query), 6)) = 'INSERT'
+  ) AS dml_wal_bytes,
+  sum(wal_bytes) FILTER (
+    WHERE upper(left(ltrim(query), 6)) IN ('UPDATE', 'DELETE')
+  ) AS upd_del_wal_bytes,
+  sum(wal_bytes) AS total_wal_bytes
+FROM pg_stat_statements;
 """
 
 Q_RUNNING_VACUUMS = """
@@ -180,6 +200,7 @@ def collect(conn) -> Context:
     _collect_partitioned_tables(conn, ctx)
     _collect_index_counts(conn, ctx)
     _collect_table_count(conn, ctx)
+    _collect_pgss_wal(conn, ctx)
 
     return ctx
 
@@ -252,12 +273,34 @@ def _collect_table_sizes(conn, ctx: Context) -> None:
             name=row[1],
             reltuples=row[2] or 0,
             relpages=row[3] or 0,
-            table_bytes=row[4] or 0,
-            total_bytes=row[5] or 0,
-            has_variable_width_cols=row[6],
-            has_expression_indexes=row[7],
+            relallvisible=row[4] or 0,
+            table_bytes=row[5] or 0,
+            total_bytes=row[6] or 0,
+            has_variable_width_cols=row[7],
+            has_expression_indexes=row[8],
         )
         ctx.sizes[(ts.schema, ts.name)] = ts
+
+
+def _collect_pgss_wal(conn, ctx: Context) -> None:
+    """Optional: WAL breakdown from pg_stat_statements (PG13+ wal_bytes).
+
+    Skipped silently when the extension is not installed. The tool never
+    requires pg_stat_statements; this only corroborates write-churn findings.
+    """
+    if ctx.version_num < 130000:
+        return
+    try:
+        row = conn.execute(Q_PGSS_AVAILABLE).fetchone()
+        if not row or not row[0]:
+            return
+        ctx.pgss_installed = True
+        row = conn.execute(Q_PGSS_WAL).fetchone()
+        if row and row[2] is not None:
+            ctx.pgss_upd_del_wal_bytes = int(row[1] or 0)
+            ctx.pgss_total_wal_bytes = int(row[2])
+    except Exception as e:
+        logger.warning(f"Could not collect pg_stat_statements WAL stats: {e}")
 
 
 def _collect_running_vacuums(conn, ctx: Context) -> None:
