@@ -126,3 +126,51 @@ def test_t05_wraparound_emergency():
     t05 = [f for f in findings if f.rule.id == "T05"]
     assert len(t05) == 1
     assert "EMERGENCY" in t05[0].message
+
+
+def test_t13_requires_bloat_signal():
+    """D3 regression (live RDS test): text/jsonb columns alone must not fire
+    T13; it fires only when a bloat signal makes measurement relevant."""
+    ctx = _minimal_ctx()
+    from pg_autovacuum_advisor.context import TableSize
+
+    ctx.tables = [
+        TableStats(
+            schema="zoo", name="clean_text_table",
+            n_live_tup=150_000, n_dead_tup=100,   # no bloat signal
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=None, last_analyze=None,
+            autovacuum_count=1, autoanalyze_count=1,
+            vacuum_count=0, analyze_count=0,
+        ),
+        TableStats(
+            schema="zoo", name="bloated_text_table",
+            n_live_tup=200_000, n_dead_tup=100_000,  # 33% dead
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=None, last_analyze=None,
+            autovacuum_count=0, autoanalyze_count=0,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.sizes = {
+        ("zoo", "clean_text_table"): TableSize(
+            schema="zoo", name="clean_text_table",
+            reltuples=150_000, relpages=2898, relallvisible=2898,
+            table_bytes=23_000_000, total_bytes=30_000_000,
+            has_variable_width_cols=True, has_expression_indexes=True,
+        ),
+        ("zoo", "bloated_text_table"): TableSize(
+            schema="zoo", name="bloated_text_table",
+            reltuples=200_000, relpages=6667, relallvisible=0,
+            table_bytes=54_000_000, total_bytes=60_000_000,
+            has_variable_width_cols=True, has_expression_indexes=False,
+        ),
+    }
+    from pg_autovacuum_advisor.metrics import compute_derived_metrics
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    t13_tables = [f.table[1] for f in findings if f.rule.id == "T13"]
+    assert "clean_text_table" not in t13_tables
+    assert "bloated_text_table" in t13_tables

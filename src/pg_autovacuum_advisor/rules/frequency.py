@@ -244,15 +244,22 @@ FREQUENCY_RULES: list[Rule] = [
         condition=lambda ctx, t: (
             t.last_autovacuum is None
             and t.autovacuum_count == 0
+            and t.last_vacuum is None
+            and t.vacuum_count == 0
             and _reltuples(ctx, t) > 10000
+            and not ctx.table_has_autovacuum_disabled(t.schema, t.name)
         ),
         message=lambda ctx, t: (
             f"Table {t.schema}.{t.name} ({_reltuples(ctx, t):,} rows) has never been "
-            "auto-vacuumed. Autovacuum may be skipping it (disabled per-table, cost "
+            "vacuumed, automatically or manually. Autovacuum may be skipping it (cost "
             "exhaustion, threshold never reached, or workers always occupied)."
         ),
         fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
         source="https://www.postgresql.org/docs/current/monitoring-stats.html",
+        caveats=(
+            "Tables maintained by scheduled manual VACUUM do not fire this rule; "
+            "tables with autovacuum disabled per-table are reported by T11 instead."
+        ),
     ),
     Rule(
         id="T08",
@@ -299,7 +306,9 @@ FREQUENCY_RULES: list[Rule] = [
             t.n_ins_since_vacuum is not None
             and t.n_ins_since_vacuum > 100000
             and t.last_autovacuum is None
+            and t.last_vacuum is None
             and _reltuples(ctx, t) > 50000
+            and not ctx.table_has_autovacuum_disabled(t.schema, t.name)
         ),
         message=lambda ctx, t: (
             f"Table {t.schema}.{t.name}: {t.n_ins_since_vacuum:,} inserts since last vacuum, "
