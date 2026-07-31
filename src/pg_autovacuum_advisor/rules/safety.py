@@ -171,7 +171,15 @@ def _bloat_unreliable(ctx, t) -> bool:
     size = ctx.sizes.get((t.schema, t.name))
     if size is None:
         return False
-    return size.has_variable_width_cols or size.has_expression_indexes
+    if not (size.has_variable_width_cols or size.has_expression_indexes):
+        return False
+    # Only qualify tables that actually show a bloat signal - the rule exists
+    # to caveat bloat numbers someone is about to measure, not to annotate
+    # every table containing a text column.
+    total = t.n_live_tup + t.n_dead_tup
+    if total == 0 or t.n_dead_tup < 5000:
+        return False
+    return (t.n_dead_tup / total) > 0.1
 
 
 def _bloat_unreliable_msg(ctx, t) -> str:

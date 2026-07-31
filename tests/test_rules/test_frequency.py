@@ -217,3 +217,82 @@ def test_t15_not_triggered_never_vacuumed():
     compute_derived_metrics(ctx)
     findings = evaluate_rules(ctx)
     assert not [f for f in findings if f.rule.id == "T15"]
+
+
+def test_t07_not_triggered_manual_vacuum_only():
+    """D1 regression (live RDS test): a bulk-loaded table maintained by manual
+    VACUUM (vacuum_count>0) must not be reported as never-vacuumed."""
+    from datetime import datetime, timezone
+
+    ctx = _ctx_with_tables()
+    ctx.tables = [
+        TableStats(
+            schema="zoo", name="cold_archive",
+            n_live_tup=400_000, n_dead_tup=0,
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=datetime(2026, 7, 30, tzinfo=timezone.utc), last_analyze=None,
+            autovacuum_count=0, autoanalyze_count=0,
+            vacuum_count=1, analyze_count=1,
+        ),
+    ]
+    ctx.sizes = {}
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    assert not [f for f in findings if f.rule.id == "T07"]
+
+
+def test_t07_t10_suppressed_when_av_disabled_per_table():
+    """D2 regression: T11 owns the autovacuum_enabled=false finding; T07/T10
+    must not pile on as redundant symptoms."""
+    ctx = _ctx_with_tables()
+    ctx.tables = [
+        TableStats(
+            schema="zoo", name="heavy_bloat",
+            n_live_tup=200_000, n_dead_tup=100_000,
+            n_ins_since_vacuum=200_000, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=None, last_analyze=None,
+            autovacuum_count=0, autoanalyze_count=0,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.overrides = {("zoo", "heavy_bloat"): {"autovacuum_enabled": "false"}}
+    ctx.sizes = {}
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    ids = [f.rule.id for f in findings]
+    assert "T11" in ids
+    assert "T06" in ids  # the dead-tuple criticality still surfaces
+    assert "T07" not in ids
+    assert "T10" not in ids
+
+
+def test_partitioned_parent_row_is_harmless():
+    """V2 regression (PG17 live test): partitioned parents appear in
+    pg_stat_user_tables on PG17 with relpages=0; no rule may crash or fire."""
+    ctx = _ctx_with_tables(version=170000)
+    ctx.version_string = "17.10"
+    ctx.tables = [
+        TableStats(
+            schema="zoo", name="parted",
+            n_live_tup=0, n_dead_tup=0,
+            n_ins_since_vacuum=0, n_mod_since_analyze=0,
+            last_autovacuum=None, last_autoanalyze=None,
+            last_vacuum=None, last_analyze=None,
+            autovacuum_count=0, autoanalyze_count=0,
+            vacuum_count=0, analyze_count=0,
+        ),
+    ]
+    ctx.sizes = {
+        ("zoo", "parted"): TableSize(
+            schema="zoo", name="parted",
+            reltuples=0, relpages=0, relallvisible=0,
+            table_bytes=0, total_bytes=0,
+            has_variable_width_cols=False, has_expression_indexes=False,
+        ),
+    }
+    compute_derived_metrics(ctx)
+    findings = evaluate_rules(ctx)
+    table_findings = [f for f in findings if f.table == ("zoo", "parted")]
+    assert table_findings == []
