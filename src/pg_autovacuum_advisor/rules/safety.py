@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..sqlutil import qualified, quote_literal
 from .models import Rule
 
 SAFETY_RULES: list[Rule] = [
@@ -65,7 +66,7 @@ SAFETY_RULES: list[Rule] = [
         pg_max=0,
         condition=lambda ctx, t: _wraparound_danger(ctx, t),
         message=lambda ctx, t: _wraparound_danger_msg(ctx, t),
-        fix=lambda ctx, t: f"VACUUM FREEZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM FREEZE {qualified(t.schema, t.name)};",
         source="https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-WRAPAROUND",
     ),
     Rule(
@@ -78,7 +79,7 @@ SAFETY_RULES: list[Rule] = [
         pg_max=0,
         condition=lambda ctx, t: _wraparound_emergency(ctx, t),
         message=lambda ctx, t: _wraparound_emergency_msg(ctx, t),
-        fix=lambda ctx, t: f"VACUUM FREEZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM FREEZE {qualified(t.schema, t.name)};",
         source="https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-WRAPAROUND",
         caveats="Remove any xmin horizon blockers first.",
     ),
@@ -96,7 +97,7 @@ SAFETY_RULES: list[Rule] = [
             "Dead tuples and bloat accumulate unless manually managed. Only appropriate for "
             "queue tables with custom maintenance (e.g., PgQ, pgqueuer)."
         ),
-        fix=lambda ctx, t: f"ALTER TABLE {t.schema}.{t.name} RESET (autovacuum_enabled);",
+        fix=lambda ctx, t: f"ALTER TABLE {qualified(t.schema, t.name)} RESET (autovacuum_enabled);",
         source="https://www.postgresql.org/docs/current/sql-createtable.html#SQL-CREATETABLE-STORAGE-PARAMETERS",
         caveats="Some queue implementations intentionally disable autovacuum. Verify before re-enabling.",
     ),
@@ -111,12 +112,20 @@ SAFETY_RULES: list[Rule] = [
         condition=lambda ctx, t: _bloat_unreliable(ctx, t),
         message=lambda ctx, t: _bloat_unreliable_msg(ctx, t),
         fix=lambda ctx, t: (
-            f"SELECT * FROM pgstattuple('{t.schema}.{t.name}'); "
+            f"SELECT * FROM pgstattuple({quote_literal(qualified(t.schema, t.name))}); "
             "-- requires pgstattuple extension"
         ),
         source="Known limitation of pg_catalog-based bloat estimation",
     ),
 ]
+
+
+# PostgreSQL refuses to assign new XIDs when a database's age comes within
+# ~3 million of 2^31 (1 million before PG14). Using the PG14+ margin keeps the
+# estimate conservative for every supported version.
+XID_STOP_LIMIT = 2**31 - 3_000_000
+# Beyond the default vacuum_failsafe_age (1.6B) the situation is a genuine emergency.
+XID_EMERGENCY_AGE = 1_600_000_000
 
 
 def _get_wraparound_info(ctx, t):
@@ -159,11 +168,15 @@ def _wraparound_emergency_msg(ctx, t) -> str:
     freeze_max = ctx.guc_int("autovacuum_freeze_max_age", 200000000)
     pct = (w.xid_age / freeze_max) * 100 if w else 0
     age = w.xid_age if w else 0
+    remaining = max(XID_STOP_LIMIT - age, 0)
+    prefix = "EMERGENCY: " if age >= XID_EMERGENCY_AGE else ""
     return (
-        f"EMERGENCY: Table {t.schema}.{t.name} XID age = {age:,} "
-        f"({pct:.0f}% of freeze_max_age={freeze_max:,}). "
-        "Database WILL enter read-only mode at wraparound. "
-        "Immediate VACUUM FREEZE required. Remove any xmin horizon blockers first."
+        f"{prefix}Table {t.schema}.{t.name} XID age = {age:,} "
+        f"({pct:.0f}% of autovacuum_freeze_max_age={freeze_max:,}). "
+        "An anti-wraparound autovacuum is forced at 100% and will not yield to lock "
+        "conflicts. If freezing cannot keep up, PostgreSQL stops assigning new "
+        f"transaction IDs (all writes fail) about {remaining:,} XIDs from now. "
+        "Run VACUUM FREEZE on this table and remove any xmin horizon blockers first."
     )
 
 
