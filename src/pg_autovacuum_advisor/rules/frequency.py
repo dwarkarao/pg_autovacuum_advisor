@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..sqlutil import qualified
 from .models import Rule
 
 FREQUENCY_RULES: list[Rule] = [
@@ -143,7 +144,7 @@ FREQUENCY_RULES: list[Rule] = [
             "dead tuples accumulate. For tables >1M rows, 0.01-0.02 is recommended."
         ),
         fix=lambda ctx, t: (
-            f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_vacuum_scale_factor = 0.01);"
+            f"ALTER TABLE {qualified(t.schema, t.name)} SET (autovacuum_vacuum_scale_factor = 0.01);"
         ),
         source=(
             "community heuristic - https://www.enterprisedb.com/blog/autovacuum-tuning-basics "
@@ -173,7 +174,7 @@ FREQUENCY_RULES: list[Rule] = [
             "modifications accumulate. Stale stats cause bad query plans. Consider 0.01."
         ),
         fix=lambda ctx, t: (
-            f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_analyze_scale_factor = 0.01);"
+            f"ALTER TABLE {qualified(t.schema, t.name)} SET (autovacuum_analyze_scale_factor = 0.01);"
         ),
         source=(
             "community heuristic - https://postgres.fm/episodes/autovacuum (1% scale factors); "
@@ -203,7 +204,7 @@ FREQUENCY_RULES: list[Rule] = [
             "Index-only scans degrade. Consider 0.01."
         ),
         fix=lambda ctx, t: (
-            f"ALTER TABLE {t.schema}.{t.name} SET (autovacuum_vacuum_insert_scale_factor = 0.01);"
+            f"ALTER TABLE {qualified(t.schema, t.name)} SET (autovacuum_vacuum_insert_scale_factor = 0.01);"
         ),
         source=(
             "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-INSERT-SCALE-FACTOR; "
@@ -230,7 +231,7 @@ FREQUENCY_RULES: list[Rule] = [
             "This bloats the table, pollutes shared_buffers and page cache, "
             "increases WAL volume, and degrades query performance."
         ),
-        fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM ANALYZE {qualified(t.schema, t.name)};",
         source="https://www.postgresql.org/docs/current/monitoring-stats.html",
     ),
     Rule(
@@ -254,7 +255,7 @@ FREQUENCY_RULES: list[Rule] = [
             "vacuumed, automatically or manually. Autovacuum may be skipping it (cost "
             "exhaustion, threshold never reached, or workers always occupied)."
         ),
-        fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM ANALYZE {qualified(t.schema, t.name)};",
         source="https://www.postgresql.org/docs/current/monitoring-stats.html",
         caveats=(
             "Tables maintained by scheduled manual VACUUM do not fire this rule; "
@@ -274,7 +275,7 @@ FREQUENCY_RULES: list[Rule] = [
             f"Table {t.schema}.{t.name}: last auto-vacuumed {t.last_autovacuum}. "
             f"Currently has {t.n_dead_tup:,} dead tuples. Autovacuum may not be keeping up."
         ),
-        fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM ANALYZE {qualified(t.schema, t.name)};",
         source="community heuristic",
     ),
     Rule(
@@ -291,7 +292,7 @@ FREQUENCY_RULES: list[Rule] = [
             f"analyze ({t.n_mod_since_analyze / max(_reltuples(ctx, t), 1) * 100:.0f}% of rows). "
             "Query planner statistics are stale, which may cause bad execution plans."
         ),
-        fix=lambda ctx, t: f"ANALYZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"ANALYZE {qualified(t.schema, t.name)};",
         source="https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-STATISTICS",
     ),
     Rule(
@@ -315,7 +316,7 @@ FREQUENCY_RULES: list[Rule] = [
             "but never auto-vacuumed. The visibility map is stale - index-only scans will do "
             "unnecessary heap fetches. Insert threshold may be too high."
         ),
-        fix=lambda ctx, t: f"VACUUM ANALYZE {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM ANALYZE {qualified(t.schema, t.name)};",
         source=(
             "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-VACUUM-INSERT-THRESHOLD; "
             "https://www.postgresql.org/docs/current/storage-vm.html (visibility map and "
@@ -332,7 +333,7 @@ FREQUENCY_RULES: list[Rule] = [
         pg_max=0,
         condition=lambda ctx, t: _vm_stale(ctx, t),
         message=lambda ctx, t: _vm_stale_msg(ctx, t),
-        fix=lambda ctx, t: f"VACUUM {t.schema}.{t.name};",
+        fix=lambda ctx, t: f"VACUUM {qualified(t.schema, t.name)};",
         source=(
             "https://www.postgresql.org/docs/current/storage-vm.html (only vacuum sets "
             "all-visible bits); "
@@ -371,7 +372,7 @@ def _stale_vacuum(ctx, t) -> bool:
         return False
     if _reltuples(ctx, t) <= 10000:
         return False
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
     if hasattr(t.last_autovacuum, "tzinfo") and t.last_autovacuum.tzinfo is None:
@@ -392,7 +393,7 @@ def _stale_analyze(ctx, t) -> bool:
         return False
     if t.last_autoanalyze is None:
         return True
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
     if hasattr(t.last_autoanalyze, "tzinfo") and t.last_autoanalyze.tzinfo is None:

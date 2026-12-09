@@ -47,7 +47,7 @@ THROTTLING_RULES: list[Rule] = [
             "SELECT pg_reload_conf();"
         ),
         source=(
-            "community heuristic - https://ardentperf.com/2026/04/12/zero-autovacuum-vacuum-cost-delay-write-storms-and-you/; "
+            "community heuristic - https://ardentperf.com/2026/04/12/zero-autovacuum_cost_delay-write-storms-and-you/; "
             "https://www.postgresql.org/docs/current/runtime-config-resource.html#RUNTIME-CONFIG-RESOURCE-VACUUM-COST"
         ),
         caveats="0 may be acceptable on dedicated NVMe with no shared storage, but is risky on cloud block storage.",
@@ -246,26 +246,30 @@ def _throughput_fix(ctx) -> str:
     )
 
 
-def _long_running_vacuum(ctx, t) -> bool:
+def _slow_vacuum_for(ctx, t):
+    """A vacuum on exactly this table running >1h and less than half done."""
     for rv in ctx.running_vacuums:
-        if t.name in rv.table_name:
-            if rv.duration_seconds > 3600 and rv.heap_blks_total > 0:
-                progress = rv.heap_blks_scanned / rv.heap_blks_total
-                if progress < 0.5:
-                    return True
-    return False
+        if not rv.is_for(t.schema, t.name):
+            continue
+        if rv.duration_seconds > 3600 and rv.heap_blks_total > 0:
+            if rv.heap_blks_scanned / rv.heap_blks_total < 0.5:
+                return rv
+    return None
+
+
+def _long_running_vacuum(ctx, t) -> bool:
+    return _slow_vacuum_for(ctx, t) is not None
 
 
 def _long_running_vacuum_msg(ctx, t) -> str:
-    for rv in ctx.running_vacuums:
-        if t.name in rv.table_name:
-            if rv.duration_seconds > 3600 and rv.heap_blks_total > 0:
-                progress = rv.heap_blks_scanned / rv.heap_blks_total
-                hours = rv.duration_seconds / 3600
-                return (
-                    f"Table {rv.table_name}: vacuum PID {rv.pid} running for "
-                    f"{hours:.1f}h, only {progress*100:.0f}% through heap. "
-                    f"Phase: {rv.phase}. This may indicate throttling is too aggressive "
-                    "or the table is very large."
-                )
-    return ""
+    rv = _slow_vacuum_for(ctx, t)
+    if rv is None:
+        return ""
+    progress = rv.heap_blks_scanned / rv.heap_blks_total
+    hours = rv.duration_seconds / 3600
+    return (
+        f"Table {t.schema}.{t.name}: vacuum PID {rv.pid} running for "
+        f"{hours:.1f}h, only {progress*100:.0f}% through heap. "
+        f"Phase: {rv.phase}. This may indicate throttling is too aggressive "
+        "or the table is very large."
+    )
