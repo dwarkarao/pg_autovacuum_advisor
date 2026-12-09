@@ -116,7 +116,7 @@ def test_t05_wraparound_emergency():
     ctx.wraparound = [
         WraparoundInfo(
             schema="public", name="big_table",
-            xid_age=190_000_000,  # 95% of 200M - emergency!
+            xid_age=190_000_000,  # 95% of 200M: forced anti-wraparound territory
             mxid_age=100_000_000,
             reltuples=1_000_000,
             table_bytes=1_000_000_000,
@@ -125,7 +125,18 @@ def test_t05_wraparound_emergency():
     findings = evaluate_rules(ctx)
     t05 = [f for f in findings if f.rule.id == "T05"]
     assert len(t05) == 1
-    assert "EMERGENCY" in t05[0].message
+    msg = t05[0].message
+    # 190M is far from the ~2.1B stop limit: factual, not "EMERGENCY", and it
+    # must state the real remaining distance rather than claim imminent read-only.
+    assert "EMERGENCY" not in msg
+    assert "read-only" not in msg
+    assert f"{2**31 - 3_000_000 - 190_000_000:,}" in msg
+    assert t05[0].fix_sql == "VACUUM FREEZE public.big_table;"
+
+    # Past the default vacuum_failsafe_age (1.6B) it is a genuine emergency.
+    ctx.wraparound[0].xid_age = 1_700_000_000
+    t05 = [f for f in evaluate_rules(ctx) if f.rule.id == "T05"]
+    assert t05[0].message.startswith("EMERGENCY: ")
 
 
 def test_t13_requires_bloat_signal():

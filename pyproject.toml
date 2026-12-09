@@ -1,16 +1,43 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "pg-autovacuum-advisor"
-version = "0.1.0"
+dynamic = ["version"]
 description = "PostgreSQL autovacuum configuration advisor - static rule engine with ready-to-run fixes"
-requires-python = ">=3.9"
+readme = "README.md"
+requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Dwarka Rao" }]
+keywords = ["postgresql", "autovacuum", "vacuum", "dba", "rds", "aurora", "bloat"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Database",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
 dependencies = [
     "psycopg[binary]>=3.1",
 ]
+
+[project.urls]
+Homepage = "https://github.com/dwarkarao/pg_autovacuum_advisor"
+Source = "https://github.com/dwarkarao/pg_autovacuum_advisor"
+Issues = "https://github.com/dwarkarao/pg_autovacuum_advisor/issues"
+Changelog = "https://github.com/dwarkarao/pg_autovacuum_advisor/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
@@ -22,12 +49,29 @@ dev = [
 [project.scripts]
 pg-av-advisor = "pg_autovacuum_advisor.cli:main"
 
+[tool.hatch.version]
+path = "src/pg_autovacuum_advisor/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pg_autovacuum_advisor"]
 
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "scripts", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", "SPEC.md"]
+
 [tool.ruff]
-target-version = "py39"
+target-version = "py310"
 line-length = 100
+
+[tool.ruff.lint]
+# Pinned explicitly so lint results do not change with ruff's defaults.
+select = ["E", "F", "W", "I", "B", "SIM"]
+# Rule sources are long URLs / citations kept on one line for greppability.
+# SIM102/SIM103: nested conditions read better in rule predicates.
+ignore = ["E501", "SIM102", "SIM103"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: needs a live PostgreSQL (set PGAV_IT_ADMIN_DSN)"]

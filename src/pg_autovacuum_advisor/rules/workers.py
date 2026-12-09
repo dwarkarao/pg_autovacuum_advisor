@@ -26,7 +26,11 @@ WORKER_RULES: list[Rule] = [
             "https://postgres.fm/episodes/autovacuum (discussion of worker sizing); "
             "https://www.postgresql.org/docs/current/runtime-config-autovacuum.html#GUC-AUTOVACUUM-MAX-WORKERS"
         ),
-        caveats="Requires server restart. Also increase cost_limit proportionally - see G03.",
+        caveats=(
+            "Before PG18, changing autovacuum_max_workers requires a server restart. "
+            "On PG18+ it can be raised with a reload, up to autovacuum_worker_slots "
+            "(which itself requires a restart). Also increase cost_limit proportionally - see G03."
+        ),
     ),
     Rule(
         id="G03",

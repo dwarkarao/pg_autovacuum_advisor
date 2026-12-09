@@ -78,6 +78,14 @@ class RunningVacuum:
     heap_blks_total: int
     index_vacuum_count: int
     duration_seconds: float
+    schema: str | None = None
+    name: str | None = None
+
+    def is_for(self, schema: str, name: str) -> bool:
+        if self.schema is not None and self.name is not None:
+            return (self.schema, self.name) == (schema, name)
+        # Fallback for contexts built without schema/name: exact regclass text
+        return self.table_name in (f"{schema}.{name}", name)
 
 
 @dataclass
@@ -159,6 +167,12 @@ class Context:
     pgss_installed: bool = False
     pgss_total_wal_bytes: int | None = None
     pgss_upd_del_wal_bytes: int | None = None
+
+    # Data quality: why some findings may be incomplete or less reliable.
+    # Each entry is a human-readable sentence surfaced in every output format.
+    collection_warnings: list[str] = field(default_factory=list)
+    has_monitor_privileges: bool | None = None  # pg_monitor member or superuser
+    stats_reset: Any | None = None              # pg_stat_database.stats_reset
 
     def guc_int(self, name: str, default: int = 0) -> int:
         guc = self.gucs.get(name)

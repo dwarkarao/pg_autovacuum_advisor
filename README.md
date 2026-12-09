@@ -1,6 +1,6 @@
 # pg_autovacuum_advisor
 
-A static, read-only PostgreSQL autovacuum configuration advisor. Connects to any PostgreSQL database (self-hosted, RDS, or Aurora), evaluates 38 rules across 5 tuning pillars, and produces actionable findings with ready-to-run SQL fixes.
+A static, read-only PostgreSQL autovacuum configuration advisor. Connects to any PostgreSQL database (self-hosted, RDS, or Aurora), evaluates 38 rules across 5 tuning pillars plus a Safety category, and produces actionable findings with ready-to-run SQL fixes.
 
 ## Why This Exists
 
@@ -26,10 +26,13 @@ Background reading: [PostgreSQL Routine Vacuuming documentation](https://www.pos
 
 **Zero writes. Zero risk. Works on RDS/Aurora.**
 
-## The 5 Pillars
+## The 5 Pillars (plus Safety)
+
+Rules are grouped into five tuning pillars, plus a **Safety** category for conditions that need attention regardless of tuning (autovacuum or `track_counts` disabled, wraparound risk). Every pillar, including `safety`, can be selected with `--pillar`.
 
 | Pillar | What It Checks | Example Finding |
 |--------|---------------|-----------------|
+| **Safety** | Autovacuum on, stats collected, no wraparound risk | "XID age 160M = 80% of autovacuum_freeze_max_age - forced anti-wraparound vacuum is near" |
 | **Workers** | Parallelism of vacuum | "3 workers for 200 tables - they can't keep up" |
 | **Frequency** | How often vacuum visits tables | "scale_factor=0.2 on a 50M-row table = 10M dead tuples before cleanup" |
 | **Throttling** | I/O budget per unit time | "Effective throughput: 78 MB/s for 500GB of data" |
@@ -40,16 +43,29 @@ Background reading: [PostgreSQL Routine Vacuuming documentation](https://www.pos
 
 ### Installation
 
+The package is not yet published to PyPI. Install it directly from GitHub (Python 3.10+):
+
 ```bash
-pip install pg-autovacuum-advisor
+pip install "git+https://github.com/dwarkarao/pg_autovacuum_advisor.git"
 ```
 
-Or from source:
+Or clone and install from source:
 
 ```bash
-git clone https://github.com/yourorg/pg-autovacuum-advisor.git
-cd pg-autovacuum-advisor
-pip install -e .
+git clone https://github.com/dwarkarao/pg_autovacuum_advisor.git
+cd pg_autovacuum_advisor
+python3 -m venv .venv
+source .venv/bin/activate
+pip install .
+```
+
+Either way, the `pg-av-advisor` command is placed on your PATH (inside the virtualenv, if you used one), and `psycopg[binary]` is installed as its only dependency. You can also run it as a module: `python -m pg_autovacuum_advisor`.
+
+Verify the install:
+
+```bash
+pg-av-advisor --version
+pg-av-advisor --list-rules
 ```
 
 ### Usage
@@ -60,10 +76,13 @@ pg-av-advisor -H localhost -d mydb -U postgres
 
 # RDS/Aurora (auto-detected, fixes adapted to Parameter Groups)
 pg-av-advisor -H mydb.cluster-xyz.us-east-1.rds.amazonaws.com \
-              -d mydb -U monitor_user --password
+              -d mydb -U autovacuum_advisor --password --sslmode require
 
-# Connection string
-pg-av-advisor --connection-string "postgresql://user:pass@host:5432/db?sslmode=require"
+# Standard libpq environment variables and ~/.pgpass are honoured
+PGHOST=db.internal PGDATABASE=mydb PGUSER=autovacuum_advisor pg-av-advisor
+
+# Connection string (keep passwords out of it; use PGPASSWORD or ~/.pgpass)
+pg-av-advisor --connection-string "postgresql://autovacuum_advisor@host:5432/db?sslmode=verify-full"
 
 # JSON output for CI/CD
 pg-av-advisor -d mydb --json --json-file report.json
@@ -81,13 +100,26 @@ pg-av-advisor --dry-run
 pg-av-advisor --list-rules
 ```
 
+### Running against production
+
+The advisor is designed to be safe to point at a busy primary:
+
+- **Read-only by construction.** Every query is a catalog/statistics read, and the session itself is opened with `default_transaction_read_only=on`, so the server rejects any write even in the event of a bug.
+- **Bounded.** `statement_timeout` (default 30s, `--statement-timeout`) and `lock_timeout=5s` apply to every query; connecting gives up after `--connect-timeout` (default 10s).
+- **Identifiable.** Sessions appear in `pg_stat_activity` as `application_name = pg_autovacuum_advisor`, and the advisor excludes its own session from xmin-blocker analysis.
+- **Least privilege.** Run it as a dedicated `pg_monitor` role, not a superuser (see [Required database permissions](#required-database-permissions)).
+- **Encrypted.** Use `--sslmode verify-full` (or `require` at minimum) for anything outside localhost. For RDS/Aurora `verify-full`, point libpq at the [RDS CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) via `PGSSLROOTCERT`.
+- **Honest about gaps.** If something could not be collected (for example the role lacks `pg_monitor`, or statistics were reset in the last 24 hours) or a rule failed to evaluate, the report shows a **DATA QUALITY** section, the JSON sets `data_quality.complete = false`, and a warning is printed to stderr. Findings are never silently dropped.
+
+`fixes.sql` is generated for review, never executed by the tool. Identifiers in it are quoted exactly as `quote_ident()` would, so mixed-case or unusual table names are targeted correctly.
+
 ## Prerequisites
 
 ### On the machine running the tool (client side)
 
 | Requirement | Notes |
 |-------------|-------|
-| Python 3.9+ | Any platform (macOS, Linux, Windows) |
+| Python 3.10+ | Any platform (macOS, Linux, Windows) |
 | `psycopg[binary]` 3.1+ | Installed automatically by pip |
 | Network access to the database | TCP to port 5432 (or your custom port). For RDS/Aurora this means the instance is reachable from where you run the tool (VPN, bastion, or publicly accessible with proper security groups) |
 
@@ -98,7 +130,7 @@ pg-av-advisor --list-rules
 - `pg_settings`, `pg_stat_user_tables`, `pg_class`, `pg_namespace`, `pg_attribute`, `pg_index`
 - `pg_stat_progress_vacuum`, `pg_stat_activity`, `pg_prepared_xacts`, `pg_replication_slots`, `pg_database`, `pg_inherits`
 
-Version support: PostgreSQL 11 through 18. On older versions the tool automatically skips queries for features that do not exist (for example `n_ins_since_vacuum` before PG13).
+Version support: PostgreSQL 11 through 19; live-tested on 13-19 (RDS 13-18, Aurora 18, self-hosted 14-19 - see [TEST-RESULTS.md](TEST-RESULTS.md)). On older versions the tool automatically skips queries for features that do not exist (for example `n_ins_since_vacuum` before PG13).
 
 Two server settings matter for data quality (both are on by default):
 
@@ -127,7 +159,7 @@ The [`pg_monitor` role](https://www.postgresql.org/docs/current/predefined-roles
 | Extension | What it unlocks |
 |-----------|-----------------|
 | [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) | Rule G19: corroborates write-churn findings using per-statement WAL generation stats (`wal_bytes`, PG13+). If installed, the tool reads it; if not, the rule is skipped silently. Already in `shared_preload_libraries` by default on all current RDS and Aurora PostgreSQL versions; just run `CREATE EXTENSION pg_stat_statements;` |
-| [`pgstattuple`](https://www.postgresql.org/docs/current/pgstattuple.html) | Referenced by the `--bloat` follow-up suggestions for precise bloat measurement. `CREATE EXTENSION pgstattuple;` |
+| [`pgstattuple`](https://www.postgresql.org/docs/current/pgstattuple.html) | Rule T13 suggests a `pgstattuple()` query as its fix when a table's bloat estimate is likely unreliable; you need the extension to run that query. `CREATE EXTENSION pgstattuple;` |
 
 Note on pg_stat_statements and autovacuum: the extension tracks statements, not tables, and autovacuum's own work never appears in it (autovacuum workers do not execute SQL). Per-table autovacuum decisions in this tool are always driven by `pg_stat_user_tables` and `pg_class`; pg_stat_statements only raises or lowers confidence in workload-level findings.
 
@@ -185,16 +217,25 @@ Note on pg_stat_statements and autovacuum: the extension tracks statements, not 
 | 0 | No critical or warning findings |
 | 1 | Warning-level findings present |
 | 2 | Critical findings present |
+| 3 | The advisor could not run: bad arguments, connection failure, collection failure, or unwritable output file |
+| 130 | Interrupted (Ctrl-C) |
 
 Use in CI/CD pipelines:
 
 ```bash
-pg-av-advisor -d mydb -q || echo "Autovacuum configuration needs attention"
+pg-av-advisor -d mydb -q --json-file report.json
+case $? in
+  0) echo "clean" ;;
+  1|2) echo "autovacuum configuration needs attention" ;;
+  *) echo "advisor failed to run"; exit 1 ;;
+esac
 ```
+
+The JSON report carries `metadata.schema_version` (currently `2`) and a `data_quality` object; check `data_quality.complete` before trusting an empty findings list.
 
 ## Rule Catalogue
 
-38 rules, all version-gated (PG11-PG18):
+38 rules, all version-gated (PG11-PG19):
 
 | ID | Pillar | Severity | Title | PG Range |
 |----|--------|----------|-------|----------|
@@ -262,7 +303,7 @@ Every recommendation cites its source. Official PostgreSQL documentation is the 
 | [Autovacuum Tuning Basics](https://www.enterprisedb.com/blog/autovacuum-tuning-basics) | Community blog |
 | [Autovacuum: Not the Enemy](https://www.citusdata.com/blog/2016/11/04/autovacuum-not-the-enemy/) | Community blog |
 | [Autovacuum monitoring](https://www.cybertec-postgresql.com/en/autovacuum-monitoring/) | Community blog |
-| [Zero cost_delay write storms](https://ardentperf.com/2026/04/12/zero-autovacuum-vacuum-cost-delay-write-storms-and-you/) | Community blog |
+| [Zero cost_delay write storms](https://ardentperf.com/2026/04/12/zero-autovacuum_cost_delay-write-storms-and-you/) | Community blog |
 | [Visualizing autovacuum](https://pganalyze.com/blog/visualizing-and-tuning-postgres-autovacuum) | Community blog |
 | [postgres.fm autovacuum episode](https://postgres.fm/episodes/autovacuum) | Community podcast |
 | [Azure PostgreSQL autovacuum tuning](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/how-to-autovacuum-tuning) | Vendor documentation |
@@ -271,14 +312,18 @@ Every recommendation cites its source. Official PostgreSQL documentation is the 
 
 ```bash
 # Clone and install in development mode
-git clone https://github.com/yourorg/pg-autovacuum-advisor.git
-cd pg-autovacuum-advisor
+git clone https://github.com/dwarkarao/pg_autovacuum_advisor.git
+cd pg_autovacuum_advisor
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Run tests (no database needed)
+# Run unit tests (no database needed; integration tests are skipped)
 pytest tests/ -v
+
+# Run integration tests against a disposable database (creates schema "zoo"
+# and roles av_monitor / av_noprivs - never point this at production)
+PGAV_IT_ADMIN_DSN="postgresql://postgres:secret@localhost:5432/zoo" pytest tests/integration -v
 
 # Lint
 ruff check src/ tests/
