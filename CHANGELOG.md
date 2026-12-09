@@ -41,11 +41,14 @@ Aurora PostgreSQL 18 and self-hosted PostgreSQL 14-19 (see TEST-RESULTS.md).
 
 ### Packaging, tests and CI
 
+- **Breaking:** requires Python 3.10+. Python 3.9 reached end-of-life in
+  October 2025 and is no longer available on GitHub's current runners.
+
 - JSON report adds `metadata.schema_version` (2) and `data_quality`.
 - Version is single-sourced; full PyPI metadata; `py.typed`.
 - Unit tests for every pillar, the engine, formatters, platform adaptation,
   identifier quoting and the CLI; live integration tests (`tests/integration`).
-- GitHub Actions: ruff, unit tests on Python 3.9-3.13, integration tests
+- GitHub Actions: ruff, unit tests on Python 3.10-3.14, integration tests
   against PostgreSQL 14-19 containers, and a build + `twine check` job.
 
 ## 0.1.0 (2026-06-10)

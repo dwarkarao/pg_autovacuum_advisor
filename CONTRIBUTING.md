@@ -138,7 +138,7 @@ ruff check src/ tests/
 
 ## Code Style
 
-- Python 3.9+ (use `from __future__ import annotations` for modern syntax)
+- Python 3.10+ (use `from __future__ import annotations` for modern syntax)
 - Format with ruff
 - No comments unless the WHY is non-obvious
 - Rules are data, not code - keep them declarative
