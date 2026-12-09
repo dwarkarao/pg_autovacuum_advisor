@@ -1,5 +1,81 @@
 # Live Test Campaign Results
 
+## Campaign 2: 2026-12-09 (v0.2.0, 12 targets, PG14-19)
+
+Targets (eu-north-1, all private, reached through an SSM-managed runner):
+
+| Target | Versions | Notes |
+|--------|----------|-------|
+| RDS PostgreSQL `db.t4g.micro` | 14.25, 15.20, 16.16, 17.12, 18.7 | default parameter groups |
+| Aurora PostgreSQL Serverless v2 | 18.6 | default cluster parameter group |
+| Self-hosted (PGDG packages, Ubuntu 24.04) | 14.25, 15.20, 16.16, 17.12, 18.7, 19.0 | stock defaults + `max_prepared_transactions=10` |
+
+Scenario per target (`scripts/table_zoo.sql` + `scripts/zoo_extra.sql`):
+
+1. Load the table zoo plus `zoo."Mixed Case"` (mixed case + space, autovacuum off, 50% dead).
+2. Hold an idle-in-transaction session with an assigned XID (and a prepared
+   transaction where `max_prepared_transactions > 0`).
+3. Run the advisor as a dedicated `pg_monitor` role (the recommended production setup).
+4. Run it as a role **without** `pg_monitor`.
+5. Verify the advisor's session refuses writes and reports its `application_name`.
+6. Apply the generated `fixes.sql` with `psql -v ON_ERROR_STOP=1`, `ANALYZE`, run again.
+
+### Results
+
+| Check | Result |
+|-------|--------|
+| Platform detection | 12/12 correct (5 `rds`, 1 `aurora`, 6 `self-hosted`) |
+| Rule evaluation errors | 0 on every target, including PG19 |
+| Applicable rules | 32 (PG14-15), 33 (PG16, 18, 19), 34 (PG17) |
+| `pg_monitor` run | complete on all targets except where stats were reset < 24h ago (correctly flagged) |
+| No-`pg_monitor` run | 12/12 flagged `data_quality.complete=false` with the GRANT hint; no crash |
+| Read-only session | 12/12 rejected a write with `ReadOnlySqlTransaction` |
+| Mixed-case identifier | 12/12 emitted `zoo."Mixed Case"` correctly quoted |
+| `fixes.sql` applied | 12/12 applied with zero errors (RDS/Aurora: `ALTER TABLE`/`VACUUM` only; Parameter Group guidance in comments) |
+| After fixes | 12/12 exit 0: every CRITICAL/WARNING cleared; only INFO (`T12`, `G15`) remains |
+| `tests/integration` suite | 4/4 on self-hosted 14-19, RDS 14, RDS 18, Aurora 18 |
+
+Findings on load (first run), consistent across versions:
+
+- `heavy_bloat` and `Mixed Case`: T06 (critical) + T11 + T13; T07/T10 correctly suppressed (D2 holds).
+- `hot_dml`, `insert_only`: T01 + T02 with default scale factors.
+- `queue_pattern`: T12. `cold_archive`, `tiny_lookup`, `light_bloat`: no findings (D1 holds).
+- Self-hosted only: G05/G07 (stock `autovacuum_naptime=60s`); RDS/Aurora ship 15s.
+
+### Defects found and fixed in this campaign
+
+- **D4. Unquoted identifiers in fixes.sql.** `VACUUM zoo.Mixed Case` would not
+  parse, and `ALTER TABLE public.Orders` targets `orders`, not `"Orders"`. Fixes
+  now use `quote_ident()` semantics; validated by applying fixes on all 12 targets.
+- **D5. T14 substring match.** A vacuum on `tuned_hot_dml` was attributed to
+  `hot_dml` too, and `pg_stat_progress_vacuum` rows from other databases were
+  considered. Now matched on exact schema + table within the current database.
+- **D6. Usage errors exited 2** (argparse default), indistinguishable from
+  "critical findings" in CI. All "could not run" cases now exit 3.
+- **D7. Silent rule failures.** Exceptions in a rule were swallowed and the rule
+  looked "passed". They are now reported (DATA QUALITY / `data_quality.rule_errors`).
+- **D8. T05 overstated urgency** ("WILL enter read-only mode" at 180M XIDs).
+
+### Version and platform discoveries
+
+- **V5. PG19 adds autovacuum prioritisation and parallelism settings:**
+  `autovacuum_{vacuum,vacuum_insert,analyze,freeze,multixact_freeze}_score_weight`
+  and `autovacuum_max_parallel_workers`. The advisor runs cleanly on PG19 but has
+  no rules for these yet (candidate follow-up).
+- **V6. PG18 settings confirmed live:** `autovacuum_vacuum_max_threshold`,
+  `autovacuum_worker_slots`, `vacuum_max_eager_freeze_failure_rate`, `vacuum_truncate`.
+- **V7. Timing artifact, not a defect:** on self-hosted (naptime 60s),
+  `tuned_hot_dml` showed T07/T10 ("never vacuumed") on the first run right after
+  load because autovacuum had not reached it yet; RDS (naptime 15s) had already
+  vacuumed it.
+- **V8. Account-level VPC Block Public Access** (`block-ingress`) prevents
+  instances with public IPs from reaching the internet *or* SSM via the IGW.
+  A runner must sit behind a NAT gateway (or use VPC endpoints).
+
+---
+
+## Campaign 1: 2026-07-31
+
 Test date: 2026-07-31 (updated from live RDS runs)
 Instances: RDS `db.t4g.micro`, PostgreSQL 13.23 and 17.10, eu-north-1
 Method: identical "table zoo" workload (scripts/table_zoo.sql) loaded into both
