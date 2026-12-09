@@ -5,12 +5,8 @@ import pytest
 from pg_autovacuum_advisor.context import (
     Context,
     GucValue,
-    PreparedTxn,
-    ReplicationSlot,
     TableSize,
     TableStats,
-    WraparoundInfo,
-    XminBlocker,
 )
 from pg_autovacuum_advisor.metrics import compute_derived_metrics
 
