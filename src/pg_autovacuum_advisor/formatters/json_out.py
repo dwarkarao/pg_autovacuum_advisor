@@ -4,23 +4,49 @@ import json
 from datetime import datetime, timezone
 
 from ..context import Context
-from ..rules.models import Finding
+from ..rules.models import Finding, RuleError
+
+JSON_SCHEMA_VERSION = 2
 
 
-def format_json_report(ctx: Context, findings: list[Finding]) -> str:
+def format_json_report(
+    ctx: Context,
+    findings: list[Finding],
+    rule_errors: list[RuleError] | None = None,
+    rules_evaluated: int | None = None,
+) -> str:
     """Format findings as a JSON report."""
     from .. import __version__
-    from ..rules import ALL_RULES
+    from ..rules import applicable_rules
+
+    if rules_evaluated is None:
+        rules_evaluated = len(applicable_rules(ctx))
 
     report = {
         "metadata": {
+            "schema_version": JSON_SCHEMA_VERSION,
             "tool_version": __version__,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "pg_version_num": ctx.version_num,
             "pg_version_string": ctx.version_string,
             "platform": ctx.platform,
             "tables_scanned": ctx.table_count,
-            "rules_evaluated": len(ALL_RULES),
+            "rules_evaluated": rules_evaluated,
+            "has_monitor_privileges": ctx.has_monitor_privileges,
+            "stats_reset": ctx.stats_reset,
+            "pg_stat_statements": ctx.pgss_installed,
+        },
+        "data_quality": {
+            "complete": not (ctx.collection_warnings or rule_errors),
+            "collection_warnings": list(ctx.collection_warnings),
+            "rule_errors": [
+                {
+                    "rule_id": e.rule_id,
+                    "table": {"schema": e.table[0], "name": e.table[1]} if e.table else None,
+                    "error": e.error,
+                }
+                for e in (rule_errors or [])
+            ],
         },
         "derived_metrics": {
             "effective_cost_limit": ctx.effective_cost_limit,

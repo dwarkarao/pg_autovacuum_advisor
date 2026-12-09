@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Any
+from typing import Any, Callable
 
 
 @dataclass
@@ -28,3 +28,11 @@ class Finding:
     platform_note: str | None = None
     table: tuple[str, str] | None = None  # (schema, name)
     context_values: dict = field(default_factory=dict)
+
+
+@dataclass
+class RuleError:
+    """A rule that raised during evaluation (reported, never silently dropped)."""
+    rule_id: str
+    error: str
+    table: tuple[str, str] | None = None

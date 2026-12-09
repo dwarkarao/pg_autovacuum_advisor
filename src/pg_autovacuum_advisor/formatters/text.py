@@ -3,10 +3,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from ..context import Context
-from ..rules.models import Finding
+from ..rules.models import Finding, RuleError
 
 
-def format_text_report(ctx: Context, findings: list[Finding]) -> str:
+def format_text_report(
+    ctx: Context,
+    findings: list[Finding],
+    rule_errors: list[RuleError] | None = None,
+    rules_evaluated: int | None = None,
+) -> str:
     """Format findings as a terminal-friendly text report."""
     lines: list[str] = []
 
@@ -24,11 +29,15 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
     warnings = [f for f in findings if f.rule.severity == "WARNING"]
     infos = [f for f in findings if f.rule.severity == "INFO"]
 
-    from ..rules import ALL_RULES
+    from ..rules import applicable_rules
+
+    if rules_evaluated is None:
+        rules_evaluated = len(applicable_rules(ctx))
+    rule_errors = rule_errors or []
 
     lines.append("-- SUMMARY " + "-" * 58)
     lines.append(f"  Tables scanned:    {ctx.table_count}")
-    lines.append(f"  Rules evaluated:   {len(ALL_RULES)}")
+    lines.append(f"  Rules evaluated:   {rules_evaluated}")
     lines.append(
         f"  Findings:          {len(critical)} CRITICAL, "
         f"{len(warnings)} WARNING, {len(infos)} INFO"
@@ -48,6 +57,17 @@ def format_text_report(ctx: Context, findings: list[Finding]) -> str:
         lines.append(f"  xmin horizon age:             {ctx.xmin_horizon_age:,} transactions")
     lines.append("=" * 70)
     lines.append("")
+
+    # Data quality: anything that makes this report incomplete
+    if ctx.collection_warnings or rule_errors:
+        lines.append("-- DATA QUALITY " + "-" * 53)
+        lines.append("  This report may be incomplete:")
+        for w in ctx.collection_warnings:
+            lines.append(f"  ! {w}")
+        for e in rule_errors:
+            where = f" on {e.table[0]}.{e.table[1]}" if e.table else ""
+            lines.append(f"  ! Rule {e.rule_id} could not be evaluated{where}: {e.error}")
+        lines.append("")
 
     # Findings by severity
     if critical:

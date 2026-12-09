@@ -5,12 +5,14 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+Q_DETECT_RDS = "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')"
+Q_DETECT_AURORA = "SELECT aurora_version()"
+
+
 def detect_platform(conn) -> str:
     """Detect if connected to RDS, Aurora, or self-hosted PostgreSQL."""
     try:
-        row = conn.execute(
-            "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = 'rds_superuser')"
-        ).fetchone()
+        row = conn.execute(Q_DETECT_RDS).fetchone()
         is_rds = row[0]
     except Exception:
         return "self-hosted"
@@ -20,7 +22,7 @@ def detect_platform(conn) -> str:
 
     # Try Aurora-specific function
     try:
-        conn.execute("SELECT aurora_version()")
+        conn.execute(Q_DETECT_AURORA)
         return "aurora"
     except Exception:
         pass

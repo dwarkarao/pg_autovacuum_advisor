@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 
 from .context import (
     Context,
@@ -75,6 +74,27 @@ WHERE c.relkind = 'r'
   AND n.nspname NOT IN ('pg_catalog', 'information_schema');
 """
 
+Q_PRIVILEGES = """
+SELECT r.rolsuper
+       OR pg_has_role(current_user, 'pg_monitor', 'USAGE')
+       OR pg_has_role(current_user, 'rds_superuser', 'USAGE') AS ok
+FROM pg_roles r
+WHERE r.rolname = current_user;
+"""
+
+Q_PRIVILEGES_NO_RDS = """
+SELECT r.rolsuper OR pg_has_role(current_user, 'pg_monitor', 'USAGE') AS ok
+FROM pg_roles r
+WHERE r.rolname = current_user;
+"""
+
+Q_STATS_RESET = """
+SELECT stats_reset,
+       EXTRACT(EPOCH FROM (now() - stats_reset)) AS seconds_since_reset
+FROM pg_stat_database
+WHERE datname = current_database();
+"""
+
 Q_PGSS_AVAILABLE = """
 SELECT EXISTS (
   SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'
@@ -98,9 +118,14 @@ Q_RUNNING_VACUUMS = """
 SELECT v.pid, v.relid::regclass AS table_name, v.phase,
        v.heap_blks_scanned, v.heap_blks_total,
        v.index_vacuum_count,
-       EXTRACT(EPOCH FROM (now() - a.xact_start)) AS duration_seconds
+       EXTRACT(EPOCH FROM (now() - a.xact_start)) AS duration_seconds,
+       n.nspname AS schemaname, c.relname
 FROM pg_stat_progress_vacuum v
-JOIN pg_stat_activity a ON a.pid = v.pid;
+JOIN pg_stat_activity a ON a.pid = v.pid
+JOIN pg_class c ON c.oid = v.relid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+-- the view is cluster-wide; relid is only meaningful in the current database
+WHERE v.datid = (SELECT oid FROM pg_database WHERE datname = current_database());
 """
 
 Q_WRAPAROUND = """
@@ -130,7 +155,8 @@ SELECT pid, state, backend_type,
        EXTRACT(EPOCH FROM (now() - state_change)) AS state_duration_seconds,
        left(query, 100) AS query_preview
 FROM pg_stat_activity
-WHERE backend_xmin IS NOT NULL OR backend_xid IS NOT NULL
+WHERE (backend_xmin IS NOT NULL OR backend_xid IS NOT NULL)
+  AND pid <> pg_backend_pid()
 ORDER BY age(COALESCE(backend_xmin, backend_xid)) DESC
 LIMIT 20;
 """
@@ -187,7 +213,9 @@ def collect(conn) -> Context:
     ctx = Context()
 
     _collect_version(conn, ctx)
+    _collect_privileges(conn, ctx)
     _collect_gucs(conn, ctx)
+    _collect_stats_reset(conn, ctx)
     _collect_table_stats(conn, ctx)
     _collect_overrides(conn, ctx)
     _collect_table_sizes(conn, ctx)
@@ -262,7 +290,7 @@ def _collect_overrides(conn, ctx: Context) -> None:
                 ctx.overrides[key] = {}
             ctx.overrides[key][row[2]] = row[3]
     except Exception as e:
-        logger.warning(f"Could not collect storage overrides: {e}")
+        _gap(ctx, "storage overrides", e)
 
 
 def _collect_table_sizes(conn, ctx: Context) -> None:
@@ -300,7 +328,7 @@ def _collect_pgss_wal(conn, ctx: Context) -> None:
             ctx.pgss_upd_del_wal_bytes = int(row[1] or 0)
             ctx.pgss_total_wal_bytes = int(row[2])
     except Exception as e:
-        logger.warning(f"Could not collect pg_stat_statements WAL stats: {e}")
+        _gap(ctx, "pg_stat_statements WAL stats", e)
 
 
 def _collect_running_vacuums(conn, ctx: Context) -> None:
@@ -315,10 +343,12 @@ def _collect_running_vacuums(conn, ctx: Context) -> None:
                 heap_blks_total=row[4] or 0,
                 index_vacuum_count=row[5] or 0,
                 duration_seconds=float(row[6] or 0),
+                schema=row[7],
+                name=row[8],
             )
             ctx.running_vacuums.append(rv)
     except Exception as e:
-        logger.warning(f"Could not collect running vacuums: {e}")
+        _gap(ctx, "running vacuums", e)
 
 
 def _collect_wraparound(conn, ctx: Context) -> None:
@@ -356,7 +386,7 @@ def _collect_xmin_blockers(conn, ctx: Context) -> None:
             )
             ctx.xmin_blockers.append(xb)
     except Exception as e:
-        logger.warning(f"Could not collect xmin blockers: {e}")
+        _gap(ctx, "xmin blockers", e)
 
 
 def _collect_prepared_txns(conn, ctx: Context) -> None:
@@ -371,7 +401,7 @@ def _collect_prepared_txns(conn, ctx: Context) -> None:
             )
             ctx.prepared_txns.append(pt)
     except Exception as e:
-        logger.warning(f"Could not collect prepared transactions: {e}")
+        _gap(ctx, "prepared transactions", e)
 
 
 def _collect_replication_slots(conn, ctx: Context) -> None:
@@ -388,7 +418,7 @@ def _collect_replication_slots(conn, ctx: Context) -> None:
             )
             ctx.replication_slots.append(rs)
     except Exception as e:
-        logger.warning(f"Could not collect replication slots: {e}")
+        _gap(ctx, "replication slots", e)
 
 
 def _collect_partitioned_tables(conn, ctx: Context) -> None:
@@ -398,7 +428,7 @@ def _collect_partitioned_tables(conn, ctx: Context) -> None:
             key = f"{row[0]}.{row[1]}"
             ctx.partitioned_tables[key] = row[2]
     except Exception as e:
-        logger.warning(f"Could not collect partitioned tables: {e}")
+        _gap(ctx, "partitioned tables", e)
 
 
 def _collect_index_counts(conn, ctx: Context) -> None:
@@ -407,9 +437,54 @@ def _collect_index_counts(conn, ctx: Context) -> None:
         for row in rows:
             ctx.index_counts[(row[0], row[1])] = row[2] or 0
     except Exception as e:
-        logger.warning(f"Could not collect index counts: {e}")
+        _gap(ctx, "index counts", e)
 
 
 def _collect_table_count(conn, ctx: Context) -> None:
     row = conn.execute(Q_TABLE_COUNT).fetchone()
     ctx.table_count = row[0]
+
+
+def _gap(ctx: Context, what: str, exc: Exception) -> None:
+    """Record a collection gap: logged, and surfaced in every report format."""
+    msg = f"Could not collect {what}: {type(exc).__name__}: {str(exc).strip()}"
+    logger.warning(msg)
+    ctx.collection_warnings.append(msg)
+
+
+def _collect_privileges(conn, ctx: Context) -> None:
+    try:
+        try:
+            row = conn.execute(Q_PRIVILEGES).fetchone()
+        except Exception:
+            # pg_has_role() raises if the rds_superuser role does not exist
+            row = conn.execute(Q_PRIVILEGES_NO_RDS).fetchone()
+        ctx.has_monitor_privileges = bool(row and row[0])
+    except Exception as e:
+        _gap(ctx, "role privileges", e)
+        return
+    if not ctx.has_monitor_privileges:
+        ctx.collection_warnings.append(
+            "Connected role is not a member of pg_monitor (or superuser). Other sessions' "
+            "backend_xmin, queries and vacuum progress are hidden, so blocker (B01-B04) and "
+            "long-running vacuum (T14) findings may be missing. Fix: GRANT pg_monitor TO "
+            "<role>;"
+        )
+
+
+def _collect_stats_reset(conn, ctx: Context) -> None:
+    try:
+        row = conn.execute(Q_STATS_RESET).fetchone()
+    except Exception as e:
+        _gap(ctx, "statistics reset time", e)
+        return
+    if not row or row[0] is None:
+        return
+    ctx.stats_reset = row[0]
+    if row[1] is not None and float(row[1]) < 86400:
+        hours = float(row[1]) / 3600
+        ctx.collection_warnings.append(
+            f"Statistics for this database were reset {hours:.1f} hours ago ({row[0]}). "
+            "Dead-tuple counts and last-vacuum times reflect only that window, so "
+            "frequency findings (T06-T10) are less reliable until stats accumulate."
+        )
