@@ -1245,7 +1245,7 @@ Every rule MUST have:
 ### Decision: Python with psycopg3
 
 **Rationale**: Fastest to build and iterate on rules. psycopg3 is pure Python
-(no libpq C dependency), works on any machine with Python 3.9+. Rules are
+(no libpq C dependency), works on any machine with Python 3.10+. Rules are
 just dicts + lambdas - adding/modifying a rule is ~10 lines.
 
 ### Project Structure
@@ -1309,7 +1309,7 @@ pg-autovacuum-advisor/
 [project]
 name = "pg-autovacuum-advisor"
 version = "0.1.0"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "psycopg[binary]>=3.1",   # PG driver (pure Python + optional C speedup)
 ]

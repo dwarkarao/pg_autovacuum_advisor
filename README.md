@@ -43,7 +43,7 @@ Rules are grouped into five tuning pillars, plus a **Safety** category for condi
 
 ### Installation
 
-The package is not yet published to PyPI. Install it directly from GitHub (Python 3.9+):
+The package is not yet published to PyPI. Install it directly from GitHub (Python 3.10+):
 
 ```bash
 pip install "git+https://github.com/dwarkarao/pg_autovacuum_advisor.git"
@@ -119,7 +119,7 @@ The advisor is designed to be safe to point at a busy primary:
 
 | Requirement | Notes |
 |-------------|-------|
-| Python 3.9+ | Any platform (macOS, Linux, Windows) |
+| Python 3.10+ | Any platform (macOS, Linux, Windows) |
 | `psycopg[binary]` 3.1+ | Installed automatically by pip |
 | Network access to the database | TCP to port 5432 (or your custom port). For RDS/Aurora this means the instance is reachable from where you run the tool (VPN, bastion, or publicly accessible with proper security groups) |
 
