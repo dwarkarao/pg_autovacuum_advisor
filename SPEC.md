@@ -32,7 +32,7 @@ The tool evaluates rules across all 5 areas, calculates derived metrics
 
 - ALL queries are read-only (no INSERT, UPDATE, CREATE, DROP, LOCK)
 - Requires `pg_monitor` role - never superuser
-- Works on PostgreSQL 11 through 18 (version-gated rules)
+- Works on PostgreSQL 11 through 19 (version-gated rules)
 - Every recommendation cites: PG docs URL OR explicit "community heuristic" with named source
 - Never presents community heuristics as official PG recommendations
 - Labels derived calculations clearly (e.g., "estimated effective throughput")
@@ -1187,7 +1187,7 @@ Every rule MUST have:
 | thebuild.com/blog | thebuild.com blog | PGExperts | cost_limit, naptime, general tuning |
 | citusdata.com/blog | citusdata.com autovacuum blog post | Citus/Microsoft | Workers, memory, large tables |
 | cybertec-postgresql.com | cybertec-postgresql.com blog | Cybertec | Monitoring queries, blockers |
-| ardentperf.com | ardentperf.com cost_delay write-storms post | - | cost_delay=0 write storms |
+| ardentperf.com | [Zero autovacuum_vacuum_cost_delay, Write Storms, and You](https://ardentperf.com/2026/04/12/zero-autovacuum_cost_delay-write-storms-and-you/) | - | cost_delay=0 write storms |
 | pganalyze.com/blog | pganalyze blog | pganalyze | Scale factors, monitoring |
 | postgres.fm | postgres.fm hosts | postgres.ai, pgMustard | 4-pillar framework, 1% rule, memory |
 | learn.microsoft.com | Microsoft | Azure PG team | Cost sharing, per-table exemption |
@@ -1441,27 +1441,27 @@ def format_fix(rule_id: str, fix_sql: str, platform: str) -> str:
 ### Installation & Usage
 
 ```bash
-# Install from PyPI (future)
-pip install pg-autovacuum-advisor
+# Install from GitHub (not yet on PyPI)
+pip install "git+https://github.com/dwarkarao/pg_autovacuum_advisor.git"
 
 # Or install from source
 pip install -e .
 
 # Run
-pg-av-advisor -h mydb.cluster-xyz.us-east-1.rds.amazonaws.com \
+pg-av-advisor -H mydb.cluster-xyz.us-east-1.rds.amazonaws.com \
               -d mydb -U monitor_user
 
 # With connection string
 pg-av-advisor --connection-string "postgresql://user:pass@host:5432/db?sslmode=require"
 
 # JSON output for CI/CD
-pg-av-advisor -h localhost -d mydb --json --json-file report.json
+pg-av-advisor -H localhost -d mydb --json --json-file report.json
 
 # Only check throttling and memory
-pg-av-advisor -h localhost -d mydb --pillar throttling --pillar memory
+pg-av-advisor -H localhost -d mydb --pillar throttling --pillar memory
 
 # Skip specific rules
-pg-av-advisor -h localhost -d mydb --skip-rule T13 --skip-rule G06
+pg-av-advisor -H localhost -d mydb --skip-rule T13 --skip-rule G06
 ```
 
 ### Testing Strategy
@@ -1475,7 +1475,7 @@ tests/
 │   - Version gating logic
 │
 ├-- Integration tests (docker PG):
-│   - Real queries against PG 12, 14, 16, 17, 18
+│   - Real queries against PG 14-19 (CI: tests/integration, GitHub Actions)
 │   - Verify collector handles version differences
 │   - End-to-end: connect → collect → evaluate → report
 │
