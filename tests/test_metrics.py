@@ -1,4 +1,4 @@
-from pg_autovacuum_advisor.context import Context, GucValue
+from pg_autovacuum_advisor.context import Context
 from pg_autovacuum_advisor.metrics import compute_derived_metrics
 from tests.conftest import make_guc
 
